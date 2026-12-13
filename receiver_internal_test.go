@@ -40,10 +40,13 @@ func TestConfig_Validate(t *testing.T) {
 		"defaults with an include": {valid(func(*Config) {}), true},
 		"no include":               {createDefaultConfig(), false},
 		"unknown format":           {valid(func(c *Config) { c.Format = "xml" }), false},
-		"unknown unmapped":         {valid(func(c *Config) { c.Fields.Unmapped = "somewhere" }), false},
-		"negative batch":           {valid(func(c *Config) { c.BatchSize = -1 }), false},
-		"negative poll":            {valid(func(c *Config) { c.PollInterval = -time.Second }), false},
-		"one column two roles":     {valid(func(c *Config) { c.Fields.Timestamp, c.Fields.Body = "a", "a" }), false},
+		"body and unmapped body": {
+			valid(func(c *Config) { c.Fields.Unmapped, c.Fields.Body = UnmappedBody, "msg" }), false,
+		},
+		"unknown unmapped":     {valid(func(c *Config) { c.Fields.Unmapped = "somewhere" }), false},
+		"negative batch":       {valid(func(c *Config) { c.BatchSize = -1 }), false},
+		"negative poll":        {valid(func(c *Config) { c.PollInterval = -time.Second }), false},
+		"one column two roles": {valid(func(c *Config) { c.Fields.Timestamp, c.Fields.Body = "a", "a" }), false},
 		"resource column also a role": {
 			valid(func(c *Config) { c.Fields.Body = "a"; c.Fields.Resource = []string{"a"} }), false,
 		},
@@ -145,16 +148,17 @@ func TestMapper_Timestamps(t *testing.T) {
 		value  record.Value
 		want   int64
 	}{
-		"rfc3339 text":       {TimestampAuto, str("2024-01-01T00:00:01.5Z"), want},
-		"layout text":        {"2006-01-02 15:04:05.000", str("2024-01-01 00:00:01.500"), want},
-		"unix seconds":       {TimestampUnixS, record.Int64(1_704_067_201, record.SemanticNone), want - 5e8},
-		"unix millis":        {TimestampUnixMS, record.Int64(1_704_067_201_500, record.SemanticNone), want},
-		"unix micros":        {TimestampUnixUS, record.Int64(1_704_067_201_500_000, record.SemanticNone), want},
-		"unix nanos":         {TimestampUnixNS, record.Int64(want, record.SemanticNone), want},
-		"auto sees seconds":  {TimestampAuto, record.Int64(1_704_067_201, record.SemanticNone), want - 5e8},
-		"auto sees millis":   {TimestampAuto, record.Int64(1_704_067_201_500, record.SemanticNone), want},
-		"fractional seconds": {TimestampUnixS, record.Float64(1_704_067_201.5), want},
-		"native micros":      {TimestampAuto, record.Int64(1_704_067_201_500_000, record.SemanticTimestampMicros), want},
+		"rfc3339 text":          {TimestampAuto, str("2024-01-01T00:00:01.5Z"), want},
+		"layout text":           {"2006-01-02 15:04:05.000", str("2024-01-01 00:00:01.500"), want},
+		"auto reads digit text": {TimestampAuto, str("1704067201500"), want},
+		"unix seconds":          {TimestampUnixS, record.Int64(1_704_067_201, record.SemanticNone), want - 5e8},
+		"unix millis":           {TimestampUnixMS, record.Int64(1_704_067_201_500, record.SemanticNone), want},
+		"unix micros":           {TimestampUnixUS, record.Int64(1_704_067_201_500_000, record.SemanticNone), want},
+		"unix nanos":            {TimestampUnixNS, record.Int64(want, record.SemanticNone), want},
+		"auto sees seconds":     {TimestampAuto, record.Int64(1_704_067_201, record.SemanticNone), want - 5e8},
+		"auto sees millis":      {TimestampAuto, record.Int64(1_704_067_201_500, record.SemanticNone), want},
+		"fractional seconds":    {TimestampUnixS, record.Float64(1_704_067_201.5), want},
+		"native micros":         {TimestampAuto, record.Int64(1_704_067_201_500_000, record.SemanticTimestampMicros), want},
 		"a date": {
 			TimestampAuto, record.Int64(19723, record.SemanticDate),
 			time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano(),
@@ -171,6 +175,14 @@ func TestMapper_Timestamps(t *testing.T) {
 			assert.InDelta(t, float64(tc.want), float64(got), 1e3)
 		})
 	}
+
+	t.Run("rfc3339 does not guess at digits", func(t *testing.T) {
+		t.Parallel()
+		cfg := createDefaultConfig()
+		cfg.Fields.TimestampFormat = TimestampRFC339
+		_, ok := newMapper(cfg, "").timestamp(str("1704067201500"))
+		assert.False(t, ok)
+	})
 
 	t.Run("text that is not a time is left unset", func(t *testing.T) {
 		t.Parallel()

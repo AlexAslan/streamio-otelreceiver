@@ -11,8 +11,10 @@ import (
 
 	parquetgo "github.com/parquet-go/parquet-go"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
+	"go.opentelemetry.io/collector/receiver/receivertest"
 )
 
 //nolint:govet // The field order is the file's column order.
@@ -100,4 +102,22 @@ func TestColumnarMatchesRecordPath(t *testing.T) {
 			t.Fatalf("row %d differs:\nrecord:   %s\ncolumnar: %s", i, want[i], got[i])
 		}
 	}
+}
+
+func TestColumnarFollowsTheContentsNotTheName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "export.dat")
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	w := parquetgo.NewGenericWriter[mixedRow](f)
+	_, err = w.Write([]mixedRow{{Msg: "a", Svc: "s", Tag: "t"}})
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	require.NoError(t, f.Close())
+
+	settings := receivertest.NewNopSettings(component.MustNewType(typeStr))
+	r := newReceiver(createDefaultConfig(), settings, consumertest.NewNop())
+	require.True(t, r.columnar(path), "a Parquet file is columnar whatever it is called")
+
+	r.cfg.Formats.Parquet.Columnar = false
+	require.False(t, r.columnar(path))
 }

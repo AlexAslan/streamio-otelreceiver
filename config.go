@@ -30,6 +30,7 @@ var (
 	errBadUnmapped   = errors.New("unmapped must be attributes or body")
 	errNegative      = errors.New("must not be negative")
 	errBodyAndRole   = errors.New("a column can fill only one role")
+	errBodyUnmapped  = errors.New("fields.body cannot be set when fields.unmapped is body, which fills the body itself")
 	errEmptyResource = errors.New("fields.resource must not contain an empty name")
 )
 
@@ -125,6 +126,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Fields.Unmapped != UnmappedAttributes && c.Fields.Unmapped != UnmappedBody {
 		return errBadUnmapped
+	}
+	if c.Fields.Unmapped == UnmappedBody && c.Fields.Body != "" {
+		return errBodyUnmapped
 	}
 	counts := map[string]int{"workers": c.Workers, "batch_size": c.BatchSize, "max_row_errors": c.MaxRowErrors}
 	for name, v := range counts {

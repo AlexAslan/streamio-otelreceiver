@@ -253,6 +253,11 @@ func (m *mapper) parseText(s string) (pcommon.Timestamp, bool) {
 	case TimestampAuto, TimestampRFC339:
 		t, err := time.Parse(time.RFC3339Nano, s)
 		if err != nil {
+			// CSV has no numbers, so auto reads digits as it would a number, guessing the unit.
+			if f, numErr := strconv.ParseFloat(s, 64); numErr == nil && format == TimestampAuto {
+				whole := int64(f)
+				return fromUnix(whole, int64((f-float64(whole))*float64(nanosPerSecond)), format)
+			}
 			return 0, false
 		}
 		return nanos(t.UnixNano())

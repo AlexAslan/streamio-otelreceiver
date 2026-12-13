@@ -239,14 +239,33 @@ func (r *fileReceiver) readFile(ctx context.Context, path string) error {
 
 // columnar reports whether path's format is configured to be read column by column.
 func (r *fileReceiver) columnar(path string) bool {
-	format := streamio.DetectInputFormat(path)
-	if f, ok := formatFor(r.cfg.Format); ok {
-		format = f
+	format, ok := formatFor(r.cfg.Format)
+	if !ok {
+		format = detectFormat(path)
 	}
 	if format == streamio.FormatParquet {
 		return r.cfg.Formats.Parquet.Columnar
 	}
 	return format == streamio.FormatArrow && r.cfg.Formats.Arrow.Columnar
+}
+
+// detectFormat reads path's format from its contents, or from its name if it cannot be read.
+func detectFormat(path string) streamio.Format {
+	f, err := os.Open(path)
+	if err != nil {
+		return streamio.DetectInputFormat(path)
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return streamio.DetectInputFormat(path)
+	}
+	format, err := streamio.DetectFormat(streamio.Source{Reader: f, Name: path, Size: info.Size()})
+	if err != nil {
+		return streamio.DetectInputFormat(path)
+	}
+	return format
 }
 
 func (r *fileReceiver) workers() int {
