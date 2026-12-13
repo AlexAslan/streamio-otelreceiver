@@ -1,0 +1,95 @@
+name: Benchmark
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    name: Benchmark Comparison
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install benchstat
+        run: go install golang.org/x/perf/cmd/benchstat@406019bb8b68
+
+      # Leaves out BenchmarkReceiver_RealFile: it reads a real log export that CI does not have
+      # and skips itself without one. The bench/ module is separate and not reached by ./....
+      - name: Resolve benchmark pattern
+        id: pattern
+        run: |
+          list=$(go test -list='^Benchmark' ./... | grep '^Benchmark' | grep -v '_RealFile$' | sort -u | paste -sd '|' -)
+          echo "pattern=^(${list})$" >> "$GITHUB_OUTPUT"
+
+      # Both runs happen sequentially in this job on the same runner to eliminate
+      # cross-machine variance. No caching: results from different runner instances add noise
+      # that can look like a regression.
+      #
+      # -count=6 is benchstat's own documented minimum sample size for a confidence interval.
+      # A shared runner is noisy, so a small difference in the table is a hint, not a verdict.
+      # Keeps only real result lines: the second tab-separated field of one is the iteration
+      # count. Written to a temp file so it survives checking out a commit that predates it.
+      - name: Write bench output filter
+        run: |
+          cat > /tmp/filter-bench.awk <<'AWK'
+          /^(goos|goarch|pkg|cpu|PASS|FAIL|ok[[:space:]])/ { print; next }
+          /^Benchmark/ {
+            n = split($0, f, "\t")
+            if (n >= 2 && f[2] ~ /^[[:space:]]*[0-9]+[[:space:]]*$/) print
+          }
+          AWK
+
+      - name: Benchmark base branch
+        run: |
+          git checkout ${{ github.event.pull_request.base.sha }}
+          go test -run='^$' -bench='${{ steps.pattern.outputs.pattern }}' -benchtime=1x -count=6 -timeout=30m ./... \
+            | tee bench-base-raw.txt \
+            | awk -f /tmp/filter-bench.awk > bench-base.txt
+
+      - name: Benchmark PR HEAD
+        run: |
+          git checkout ${{ github.event.pull_request.head.sha }}
+          go test -run='^$' -bench='${{ steps.pattern.outputs.pattern }}' -benchtime=1x -count=6 -timeout=30m ./... \
+            | tee bench-head-raw.txt \
+            | awk -f /tmp/filter-bench.awk > bench-head.txt
+
+      # Renders the template from the diff on disk rather than through the environment, and
+      # attaches the raw output as an artifact, since the comment would be truncated by its size.
+      - name: Build comment body
+        run: |
+          benchstat bench-base.txt bench-head.txt > bench-diff.txt 2>&1 || true
+          base_short="${{ github.event.pull_request.base.sha }}"
+          head_short="${{ github.event.pull_request.head.sha }}"
+
+          awk -v base="${base_short:0:8}" -v head="${head_short:0:8}" '
+            /\$\{BASE_SHORT\}/ { gsub(/\$\{BASE_SHORT\}/, base) }
+            /\$\{HEAD_SHORT\}/ { gsub(/\$\{HEAD_SHORT\}/, head) }
+            /\$\{BENCHSTAT_OUT\}/ { while ((getline line < "bench-diff.txt") > 0) print line; next }
+            { print }
+          ' .github/templates/bench-comment.md > comment-body.md
+
+      - name: Upload benchmark artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-comment
+          path: |
+            comment-body.md
+            bench-base-raw.txt
+            bench-head-raw.txt
+          retention-days: 1
