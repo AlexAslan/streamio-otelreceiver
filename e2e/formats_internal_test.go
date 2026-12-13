@@ -1,3 +1,5 @@
+//go:build integration
+
 package e2e
 
 import (
@@ -138,22 +140,11 @@ func zstded(t *testing.T, data []byte) []byte {
 
 // summary renders what a log record says about its row in a form that is the same whichever format the
 // row came from: CSV and TSV carry numbers as text, so n is compared by its digits.
-func summary(lr map[string]any) string {
-	body, _ := lr["body"].(map[string]any)
-	n := ""
-	attrs, _ := lr["attributes"].([]any)
-	for _, a := range attrs {
-		attr, _ := a.(map[string]any)
-		if attr["key"] != "n" {
-			continue
-		}
-		value, _ := attr["value"].(map[string]any)
-		for _, v := range value {
-			n = fmt.Sprint(v)
-		}
-	}
-	return fmt.Sprintf("%v|%v|%v|%v|%v|%s", lr["timeUnixNano"], lr["severityText"], body["stringValue"], lr["_service"],
-		len(attrs), n)
+func summary(r record) string {
+	service, _ := r.resource.Attributes().Get("service")
+	n, _ := r.lr.Attributes().Get("n")
+	return fmt.Sprintf("%d|%s|%s|%s|%d|%s", r.lr.Timestamp(), r.lr.SeverityText(), r.lr.Body().Str(), service.Str(),
+		r.lr.Attributes().Len(), n.AsString())
 }
 
 func expectedSummaries() []string {
@@ -182,46 +173,24 @@ func TestCollector_EveryFormatGivesTheSameRecords(t *testing.T) {
 		"parquet named like a csv": {"logs.csv", parquetFile},
 		"ndjson with no extension": {"logs", ndjson()},
 	} {
+		// Not parallel: every collector sets gRPC's global logger when it starts, so two cannot start at once.
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, tc.file)
 			require.NoError(t, os.WriteFile(path, tc.data, 0o600))
-			out := filepath.Join(dir, "out.json")
-			cfgPath := filepath.Join(dir, "collector.yaml")
-			require.NoError(t, os.WriteFile(cfgPath, fmt.Appendf(nil, `
-receivers:
-  streamiofile:
-    include: [%q]
+			sink := runCollector(t, pipeline(fmt.Sprintf(`    include: [%q]
     fields:
       timestamp: time
       severity: level
       body: msg
-      resource: [service]
-processors:
-  batch:
-    timeout: 50ms
-exporters:
-  file:
-    path: %q
-service:
-  telemetry:
-    metrics:
-      level: none
-  pipelines:
-    logs:
-      receivers: [streamiofile]
-      processors: [batch]
-      exporters: [file]
-`, path, out), 0o600))
-
-			runCollector(t, cfgPath)
+      resource: [service]`, path)))
 			require.Eventually(t, func() bool {
-				return len(exported(t, out)) >= formatRows
+				return sink.LogRecordCount() >= formatRows
 			}, 30*time.Second, 50*time.Millisecond)
 
 			got := make([]string, 0, formatRows)
-			for _, lr := range exported(t, out) {
-				got = append(got, summary(lr))
+			for _, r := range records(sink) {
+				got = append(got, summary(r))
 			}
 			slices.Sort(got)
 

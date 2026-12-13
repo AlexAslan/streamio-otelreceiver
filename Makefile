@@ -27,8 +27,8 @@ build: ## Check that the receiver compiles.
 test: ## Run unit tests.
 	go test -v `go list $(PKG)` -race -covermode=atomic -count=1 -shuffle=on -timeout $(DEFAULT_TESTS_TIMEOUT)
 
-test-e2e: ## Run a real collector over files on disk (a separate module).
-	cd e2e && go test -race -count=1 -timeout $(DEFAULT_TESTS_TIMEOUT) ./...
+test-integration: ## Run a real collector over files in every format (build tag: integration).
+	go test -race -count=1 -tags=integration -timeout $(DEFAULT_TESTS_TIMEOUT) ./e2e/...
 
 deps-setup-lint: ## Install golangci-lint. Used standalone by CI.
 	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/main/install.sh | \
@@ -37,7 +37,6 @@ deps-setup-lint: ## Install golangci-lint. Used standalone by CI.
 lint: ## Run linters on Go code, including the benchmark module.
 	$(GOPATH_BIN)/golangci-lint run -v
 	cd bench && $(GOPATH_BIN)/golangci-lint run -v
-	cd e2e && $(GOPATH_BIN)/golangci-lint run -v
 
 lint-fix: ## Run linters and perform fixes. Preferably used in local development.
 	$(GOPATH_BIN)/golangci-lint run --fix && \

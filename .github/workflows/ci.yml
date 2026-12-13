@@ -59,7 +59,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Run a collector over files
-        run: make test-e2e
+        run: make test-integration
 
   licenses:
     runs-on: ubuntu-latest
