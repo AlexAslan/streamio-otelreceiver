@@ -83,9 +83,10 @@ no such types. Unsigned integers above the int64 range become strings.
   are picked up; the record of what was read is in memory only, so a restart reads everything again.
 - If the next component refuses a batch, that file stops with an error, is logged, and is retried on
   the next poll. Rows already delivered are not taken back, so a retry can deliver them twice.
-- Parquet and Arrow files with flat columns are read column by column (`formats.parquet.columnar` and
+- Parquet and Arrow files with flat columns, and Arrow lists and structs, are read column by column (`formats.parquet.columnar` and
   `formats.arrow.columnar`, both on by default), which skips building a record per row and shares one string per dictionary entry. Other
-  files, and any file with nested columns, are read as records with no change in output.
+  files, and a Parquet file or Arrow file with a column of another shape (a map inside a list, say),
+  are read as records with no change in output.
 - On an Apple M3 Max (16 cores), into a consumer that only counts rows: about 9M to 10M rows/s from Parquet and
   Arrow, 2M from NDJSON and 1.8M from CSV and TSV, which is 4.7 to 6 times `filelogreceiver` on
   the same files, at several times its peak memory (see [`bench/`](bench/README.md)). A real pipeline will be limited by its exporter.

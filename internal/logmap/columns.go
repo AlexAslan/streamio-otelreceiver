@@ -66,6 +66,8 @@ func (c *ColumnConsumer) ConsumeBatch(batch record.Batch) error {
 	for ci := range batch.Columns {
 		col := &batch.Columns[ci]
 		switch {
+		case col.Nested():
+			c.appendNested(col)
 		case col.Kind == record.KindMap && !c.d.mapper.HasRole(col.Name):
 			c.maps = append(c.maps, mapColumn{
 				col: col, keys: c.texts(ci, dictOfKeys, col.Keys), values: c.texts(ci, dictOfValues, col.Values),
@@ -95,6 +97,18 @@ func (c *ColumnConsumer) appendScalars(ci int, col *record.Column) {
 			s = text.at(col, i)
 		}
 		c.strs[i] = append(c.strs[i], s)
+	}
+}
+
+// appendNested adds a list or a struct to every row's record, as a value built for the row. It fills a role
+// or becomes an attribute like any other column.
+func (c *ColumnConsumer) appendNested(col *record.Column) {
+	for i := range c.recs {
+		if col.IsNull(i) {
+			continue
+		}
+		c.recs[i] = c.recs[i].Append(col.Name, col.NestedValue(i))
+		c.strs[i] = append(c.strs[i], "")
 	}
 }
 

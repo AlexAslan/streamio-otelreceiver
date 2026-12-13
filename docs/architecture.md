@@ -132,7 +132,7 @@ flowchart TD
     ar -- "true" --> col
     col["streamio.ConsumeColumns"] --> ok{"Result"}
     ok -- "rows delivered" --> done([done])
-    ok -- "ErrNotColumnar<br/>e.g. nested columns" --> rec
+    ok -- "ErrNotColumnar<br/>e.g. a Parquet list, an Arrow map of integers" --> rec
     ok -- "other error" --> fail([file failed, logged])
     rec["streamio.ConsumeFile<br/>one record.Record per row"] --> done
 ```
@@ -144,7 +144,7 @@ only skips work:
 |---|---|---|
 | Unit decoded | a row, as a list of tagged values | a batch of typed vectors per column |
 | Strings from a dictionary column | one Go string per row | one Go string per dictionary entry, shared by every row that uses it |
-| Formats | all | Parquet and Arrow with flat columns |
+| Formats | all | Parquet and Arrow with flat columns or string maps, and Arrow lists and structs |
 | Row errors (`max_row_errors`) | skipped up to the limit | not applicable |
 
 ## How rows move: parallel reading
