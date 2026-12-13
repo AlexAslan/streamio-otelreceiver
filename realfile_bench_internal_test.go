@@ -51,6 +51,11 @@ func BenchmarkReceiver_RealFile(b *testing.B) {
 		require.NoError(b, convErr)
 		cfg.Workers = n
 	}
+	if n := os.Getenv("STREAMIO_REAL_BATCH"); n != "" {
+		size, convErr := strconv.Atoi(n)
+		require.NoError(b, convErr)
+		cfg.BatchSize = size
+	}
 	require.NoError(b, cfg.Validate())
 
 	b.ReportAllocs()

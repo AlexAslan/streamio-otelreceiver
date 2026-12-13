@@ -153,17 +153,8 @@ func (b *batch) putMap(rest pcommon.Map, mc *mapColumn, i int) {
 		if col.Values.IsNull(e) {
 			continue
 		}
-		entries.PutStr(textAt(col.Keys, mc.keys, e), textAt(col.Values, mc.values, e))
+		entries.PutStr(mc.keys.at(col.Keys, e), mc.values.at(col.Values, e))
 	}
-}
-
-// textAt returns row e of a string column as a Go string, from the shared strings of its dictionary
-// if it has one.
-func textAt(col *record.Column, shared []string, e int) string {
-	if shared != nil {
-		return shared[col.Indexes[e]]
-	}
-	return string(col.Data[col.Offsets[e]:col.Offsets[e+1]])
 }
 
 // hasRole says whether a column of this name fills a role, so it cannot be added as an attribute.

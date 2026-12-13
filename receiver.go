@@ -304,10 +304,25 @@ type batchConsumer struct {
 	scratch record.Record
 }
 
-// mapColumn is a map column of the batch, with a Go string for each of its dictionary entries.
+// mapColumn is a map column of the batch, with the text of its keys and values ready as Go strings.
 type mapColumn struct {
 	col          *record.Column
-	keys, values []string
+	keys, values texts
+}
+
+// texts is the Go strings of a string column: one per dictionary entry if it has a dictionary, else
+// the whole batch's bytes as a single string that each row's text is cut from.
+type texts struct {
+	plain string
+	dict  []string
+}
+
+// at returns row e of col as a Go string.
+func (t texts) at(col *record.Column, e int) string {
+	if t.dict != nil {
+		return t.dict[col.Indexes[e]]
+	}
+	return t.plain[col.Offsets[e]:col.Offsets[e+1]]
 }
 
 // dictStrings is the Go string for every entry of one dictionary.
@@ -340,7 +355,7 @@ func (c *batchConsumer) ConsumeBatch(batch record.Batch) error {
 		switch {
 		case col.Kind == record.KindMap && !c.mapper.hasRole(col.Name):
 			c.maps = append(c.maps, mapColumn{
-				col: col, keys: c.shared(ci, dictOfKeys, col.Keys), values: c.shared(ci, dictOfValues, col.Values),
+				col: col, keys: c.texts(ci, dictOfKeys, col.Keys), values: c.texts(ci, dictOfValues, col.Values),
 			})
 		case col.Kind == record.KindMap:
 			c.appendMapValues(col)
@@ -353,15 +368,18 @@ func (c *batchConsumer) ConsumeBatch(batch record.Batch) error {
 
 // appendScalars adds a flat column to every row's record.
 func (c *batchConsumer) appendScalars(ci int, col *record.Column) {
-	shared := c.shared(ci, dictOfColumn, col)
+	var text texts
+	if col.Kind == record.KindBytes {
+		text = c.texts(ci, dictOfColumn, col)
+	}
 	for i := range c.recs {
 		if col.IsNull(i) {
 			continue
 		}
 		c.recs[i] = c.recs[i].Append(col.Name, col.Value(i))
 		s := ""
-		if shared != nil {
-			s = shared[col.Indexes[i]]
+		if col.Kind == record.KindBytes {
+			s = text.at(col, i)
 		}
 		c.strs[i] = append(c.strs[i], s)
 	}
@@ -381,12 +399,17 @@ func (c *batchConsumer) appendMapValues(col *record.Column) {
 	}
 }
 
-// shared returns the strings for col's dictionary, or nil if col is not dictionary-encoded. They
-// are built once for as long as the dictionary's ID is unchanged.
-func (c *batchConsumer) shared(ci, kind int, col *record.Column) []string {
+// texts returns col's strings. A dictionary's are built once for as long as its ID is unchanged; a
+// plain column's bytes become one string, so a batch costs one allocation rather than one per value.
+func (c *batchConsumer) texts(ci, kind int, col *record.Column) texts {
 	if !col.Dictionary() {
-		return nil
+		return texts{plain: string(col.Data)}
 	}
+	return texts{dict: c.dictionary(ci, kind, col)}
+}
+
+// dictionary returns the strings of col's dictionary.
+func (c *batchConsumer) dictionary(ci, kind int, col *record.Column) []string {
 	slot := ci*dictKinds + kind
 	if cached, ok := c.dicts[slot]; ok && cached.id == col.DictID {
 		return cached.strs

@@ -93,6 +93,11 @@ the whole file down the record path:
 ## What did not help
 
 - **Interning strings per batch with a map.** The map cost more than the allocations it saved.
+- **A larger Parquet read buffer** (4 KB to 4 MB, on the real file): no change in speed, and memory
+  rose with the size. About a sixth of CPU is `pread` copying pages out of the file cache, and that
+  is the copy, not the number of calls.
+- **A larger `batch_size`.** On the real file 1,000 rows was 10% slower and 4,000 was 22% slower than
+  250; 100 was within noise of 250.
 - **`GOGC`.** Not tried; it is a deployment setting rather than a change to the receiver.
 
 ## Measuring
