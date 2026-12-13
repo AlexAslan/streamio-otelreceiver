@@ -70,6 +70,8 @@ type Config struct {
 	BatchSize int `mapstructure:"batch_size"`
 	// MaxRowErrors is how many unreadable rows to skip per file before giving up on it.
 	MaxRowErrors int `mapstructure:"max_row_errors"`
+	// Columnar reads Parquet files column by column when it can, which is faster. It defaults to true.
+	Columnar bool `mapstructure:"columnar"`
 	// CSVHasHeader says the first row of a CSV or TSV file names the columns. It defaults to true.
 	CSVHasHeader bool `mapstructure:"csv_has_header"`
 }
@@ -83,6 +85,7 @@ func createDefaultConfig() *Config {
 		TimestampFormat: TimestampAuto,
 		Unmapped:        UnmappedAttributes,
 		BatchSize:       defaultBatchSize,
+		Columnar:        true,
 		CSVHasHeader:    true,
 	}
 }

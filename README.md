@@ -38,6 +38,7 @@ receivers:
     batch_size: 250           # rows per batch passed down the pipeline
     max_row_errors: 0         # unreadable rows to skip per file (0 fails the file on the first)
     csv_has_header: true
+    columnar: true            # read Parquet and Arrow column by column when possible
 ```
 
 ## How a row becomes a log record
@@ -64,8 +65,12 @@ no such types. Unsigned integers above the int64 range become strings.
   are picked up; the record of what was read is in memory only, so a restart reads everything again.
 - If the next component refuses a batch, that file stops with an error, is logged, and is retried on
   the next poll. Rows already delivered are not taken back, so a retry can deliver them twice.
-- Throughput on a 5M-row, 20-column file with a no-op consumer on one machine: about 3.0M rows/s
-  from Parquet, 2.8M from Arrow, 2.2M from NDJSON. A real pipeline will be limited by its exporter.
+- Parquet and Arrow files with flat columns are read column by column (`columnar: true`, the
+  default), which skips building a record per row and shares one string per dictionary entry. Other
+  files, and any file with nested columns, are read as records with no change in output.
+- On this machine, into a consumer that only counts rows: 5M to 9M rows/s from Parquet (more with more row groups), 2M from NDJSON
+  (see `bench/` for a comparison with `filelogreceiver` and `otlpjsonfilereceiver`). A real pipeline will
+  be limited by its exporter.
 
 ## Building a collector with it
 

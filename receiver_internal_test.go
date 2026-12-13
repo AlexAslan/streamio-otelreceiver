@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
+	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -181,7 +182,7 @@ func TestMapper_Timestamps(t *testing.T) {
 // run starts a receiver over cfg, waits until want records have arrived, and returns them.
 //
 //nolint:ireturn // The collector API returns its receiver as an interface.
-func newTestReceiver(t *testing.T, cfg *Config, sink *consumertest.LogsSink) receiver.Logs {
+func newTestReceiver(t *testing.T, cfg *Config, sink consumer.Logs) receiver.Logs {
 	t.Helper()
 
 	settings := receivertest.NewNopSettings(component.MustNewType(typeStr))

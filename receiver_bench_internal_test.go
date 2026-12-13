@@ -21,6 +21,7 @@ import (
 
 const benchRows = 200_000
 
+//nolint:govet // The field order is the file's column order.
 type benchRow struct {
 	Time    int64   `parquet:"time,timestamp(millisecond)"`
 	Service string  `parquet:"service,dict"`
@@ -38,8 +39,10 @@ func benchData() []benchRow {
 	rows := make([]benchRow, benchRows)
 	for i := range rows {
 		rows[i] = benchRow{
-			Time: 1_704_067_200_000 + int64(i), Service: fmt.Sprintf("svc-%d", i%12), Level: []string{"info", "warn", "error"}[i%3],
-			Msg: fmt.Sprintf("request %d handled", i), Host: fmt.Sprintf("host-%d", i%40), Path: fmt.Sprintf("/api/v%d/items", i%5),
+			Time: 1_704_067_200_000 + int64(i), Service: fmt.Sprintf("svc-%d", i%12),
+			Level: []string{"info", "warn", "error"}[i%3],
+			Msg:   fmt.Sprintf("request %d handled", i), Host: fmt.Sprintf("host-%d", i%40),
+			Path:   fmt.Sprintf("/api/v%d/items", i%5),
 			Status: int64(200 + i%4), Latency: float64(i%1000) / 7, User: fmt.Sprintf("user-%d", i%5000), OK: i%9 != 0,
 		}
 	}
@@ -63,7 +66,8 @@ func writeBenchNDJSON(b *testing.B, rows []benchRow) string {
 	b.Helper()
 	var sb strings.Builder
 	for _, r := range rows {
-		fmt.Fprintf(&sb, `{"time":%d,"service":%q,"level":%q,"msg":%q,"host":%q,"path":%q,"status":%d,"latency":%g,"user":%q,"ok":%t}`+"\n",
+		fmt.Fprintf(&sb, `{"time":%d,"service":%q,"level":%q,"msg":%q,"host":%q,"path":%q,`+
+			`"status":%d,"latency":%g,"user":%q,"ok":%t}`+"\n",
 			r.Time, r.Service, r.Level, r.Msg, r.Host, r.Path, r.Status, r.Latency, r.User, r.OK)
 	}
 	path := filepath.Join(b.TempDir(), "bench.ndjson")
@@ -124,4 +128,16 @@ func BenchmarkReceiver_ParquetOneWorker(b *testing.B) {
 
 func BenchmarkReceiver_NDJSON(b *testing.B) {
 	benchReceiver(b, writeBenchNDJSON(b, benchData()), nil)
+}
+
+func BenchmarkReceiver_ParquetColumnar(b *testing.B) {
+	benchReceiver(b, writeBenchParquet(b, benchData()), func(c *Config) { c.Columnar = true })
+}
+
+func BenchmarkReceiver_ParquetColumnarOneWorker(b *testing.B) {
+	benchReceiver(b, writeBenchParquet(b, benchData()), func(c *Config) { c.Columnar, c.Workers = true, 1 })
+}
+
+func BenchmarkReceiver_ParquetRecords(b *testing.B) {
+	benchReceiver(b, writeBenchParquet(b, benchData()), func(c *Config) { c.Columnar = false })
 }

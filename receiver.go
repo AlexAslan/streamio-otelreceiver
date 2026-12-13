@@ -192,23 +192,40 @@ func (r *fileReceiver) readFile(ctx context.Context, path string) error {
 
 	var rows int64
 	var rowsMu sync.Mutex
-	result, err := streamio.ConsumeFile(ctx, path, func() (streamio.RecordConsumer, error) {
-		return consumerFunc(func(recs []record.Record) error {
-			b := m.newBatch()
-			for _, rec := range recs {
-				b.add(rec)
+	deliverStrings := func(recs []record.Record, strs [][]string) error {
+		b := m.newBatch()
+		for i, rec := range recs {
+			if strs != nil {
+				b.strs = strs[i]
 			}
-			if b.count == 0 {
-				return nil
-			}
-			if consumeErr := r.next.ConsumeLogs(ctx, b.logs); consumeErr != nil {
-				return consumeErr
-			}
-			rowsMu.Lock()
-			rows += int64(b.count)
-			rowsMu.Unlock()
+			b.add(rec)
+		}
+		if b.count == 0 {
 			return nil
-		}), nil
+		}
+		if consumeErr := r.next.ConsumeLogs(ctx, b.logs); consumeErr != nil {
+			return consumeErr
+		}
+		rowsMu.Lock()
+		rows += int64(b.count)
+		rowsMu.Unlock()
+		return nil
+	}
+	if r.cfg.Columnar {
+		err := streamio.ConsumeColumns(ctx, path, func() (streamio.ColumnConsumer, error) {
+			return &batchConsumer{deliver: deliverStrings}, nil
+		}, opts...)
+		if !errors.Is(err, streamio.ErrNotColumnar) {
+			if err != nil && !errors.Is(err, context.Canceled) {
+				return err
+			}
+			r.logger.Info("read file", zap.String("path", path), zap.Int64("records", rows),
+				zap.Duration("took", time.Since(start)))
+			return nil
+		}
+	}
+	result, err := streamio.ConsumeFile(ctx, path, func() (streamio.RecordConsumer, error) {
+		return consumerFunc(func(recs []record.Record) error { return deliverStrings(recs, nil) }), nil
 	}, opts...)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
@@ -231,3 +248,65 @@ func (r *fileReceiver) workers() int {
 type consumerFunc func([]record.Record) error
 
 func (f consumerFunc) Consume(recs []record.Record) error { return f(recs) }
+
+// batchConsumer rebuilds each row of a column batch as a record and delivers them together.
+type batchConsumer struct {
+	deliver func(recs []record.Record, strs [][]string) error
+	dicts   map[int]dictStrings
+	recs    []record.Record
+	strs    [][]string
+}
+
+// dictStrings is the Go string for every entry of one dictionary.
+type dictStrings struct {
+	strs []string
+	id   uint64
+}
+
+func (c *batchConsumer) ConsumeBatch(batch record.Batch) error {
+	if cap(c.recs) < batch.Rows {
+		c.recs = make([]record.Record, batch.Rows)
+		c.strs = make([][]string, batch.Rows)
+	}
+	c.recs, c.strs = c.recs[:batch.Rows], c.strs[:batch.Rows]
+	for i := range c.recs {
+		c.recs[i], c.strs[i] = c.recs[i][:0], c.strs[i][:0]
+	}
+
+	for ci := range batch.Columns {
+		col := &batch.Columns[ci]
+		var shared []string
+		if col.Dictionary() {
+			shared = c.dictionary(ci, col)
+		}
+		for i := range c.recs {
+			if col.IsNull(i) {
+				continue
+			}
+			c.recs[i] = c.recs[i].Append(col.Name, col.Value(i))
+			s := ""
+			if shared != nil {
+				s = shared[col.Indexes[i]]
+			}
+			c.strs[i] = append(c.strs[i], s)
+		}
+	}
+	return c.deliver(c.recs, c.strs)
+}
+
+// dictionary returns the strings for col's dictionary, built once for as long as its ID is unchanged.
+func (c *batchConsumer) dictionary(ci int, col *record.Column) []string {
+	if cached, ok := c.dicts[ci]; ok && cached.id == col.DictID {
+		return cached.strs
+	}
+	n := len(col.DictOffsets) - 1
+	strs := make([]string, n)
+	for e := range n {
+		strs[e] = string(col.DictData[col.DictOffsets[e]:col.DictOffsets[e+1]])
+	}
+	if c.dicts == nil {
+		c.dicts = map[int]dictStrings{}
+	}
+	c.dicts[ci] = dictStrings{id: col.DictID, strs: strs}
+	return strs
+}

@@ -65,7 +65,9 @@ type batch struct {
 	logs   plog.Logs
 	scopes map[string]plog.LogRecordSlice
 	keyBuf []byte
-	count  int
+	// strs, when set, holds a ready-made Go string for each field of the row being added, or "".
+	strs  []string
+	count int
 }
 
 func (m *mapper) newBatch() *batch {
@@ -101,22 +103,27 @@ func (b *batch) add(rec record.Record) {
 	// Sized up front: growing the map one entry at a time reallocates it for every few columns.
 	rest.EnsureCapacity(len(rec))
 
-	for _, f := range rec {
+	for i, f := range rec {
 		if !f.Value.IsNull() {
-			m.applyField(lr, rest, f)
+			var str string
+			if i < len(b.strs) {
+				str = b.strs[i]
+			}
+			m.applyField(lr, rest, f, str)
 		}
 	}
 }
 
 // applyField puts one column's value where the configuration says it belongs.
-func (m *mapper) applyField(lr plog.LogRecord, rest pcommon.Map, f record.Field) {
+// str, when not empty, is the text of a string value that is already a Go string.
+func (m *mapper) applyField(lr plog.LogRecord, rest pcommon.Map, f record.Field, str string) {
 	switch f.Name {
 	case m.cfg.TimestampField:
 		if ts, ok := m.timestamp(f.Value); ok {
 			lr.SetTimestamp(ts)
 		}
 	case m.cfg.BodyField:
-		setValue(lr.Body(), f.Value)
+		setValue(lr.Body(), f.Value, str)
 	case m.cfg.SeverityField:
 		text := string(appendText(nil, f.Value))
 		lr.SetSeverityText(text)
@@ -131,7 +138,7 @@ func (m *mapper) applyField(lr plog.LogRecord, rest pcommon.Map, f record.Field)
 		}
 	default:
 		if _, isResource := m.resource[f.Name]; !isResource {
-			setValue(rest.PutEmpty(f.Name), f.Value)
+			setValue(rest.PutEmpty(f.Name), f.Value, str)
 		}
 	}
 }
@@ -153,7 +160,7 @@ func (b *batch) records(rec record.Record) plog.LogRecordSlice {
 	}
 	for _, name := range b.m.cfg.ResourceFields {
 		if v, ok := rec.Lookup(name); ok && !v.IsNull() {
-			setValue(attrs.PutEmpty(name), v)
+			setValue(attrs.PutEmpty(name), v, "")
 		}
 	}
 
@@ -279,24 +286,12 @@ func appendText(dst []byte, v record.Value) []byte {
 
 // setValue copies v into dst. Dates and timestamps become their text, since OpenTelemetry values
 // have no such types; unsigned numbers too large for int64 do as well.
-func setValue(dst pcommon.Value, v record.Value) {
+func setValue(dst pcommon.Value, v record.Value, str string) {
 	switch v.Kind {
 	case record.KindBool:
 		dst.SetBool(v.Bool)
 	case record.KindInt64:
-		switch v.Semantic {
-		case record.SemanticNone, record.SemanticFloat32:
-			dst.SetInt(v.I64)
-		case record.SemanticUnsigned:
-			if v.I64 >= 0 {
-				dst.SetInt(v.I64)
-			} else {
-				dst.SetStr(strconv.FormatUint(uint64(v.I64), 10)) //nolint:gosec // The bits are an unsigned number.
-			}
-		case record.SemanticDate, record.SemanticTimestampMillis, record.SemanticTimestampMicros,
-			record.SemanticTimestampNanos:
-			dst.SetStr(string(appendText(nil, v)))
-		}
+		setInt(dst, v)
 	case record.KindFloat64:
 		if v.Semantic == record.SemanticFloat32 {
 			// Rendering at 32-bit precision avoids a float32 widening to 0.10000000149011612.
@@ -307,19 +302,40 @@ func setValue(dst pcommon.Value, v record.Value) {
 		}
 		dst.SetDouble(v.F64)
 	case record.KindBytes:
+		if str != "" {
+			dst.SetStr(str)
+			return
+		}
 		dst.SetStr(string(v.Str))
 	case record.KindMap:
 		m := dst.SetEmptyMap()
 		for _, f := range v.Map {
 			if !f.Value.IsNull() {
-				setValue(m.PutEmpty(f.Name), f.Value)
+				setValue(m.PutEmpty(f.Name), f.Value, "")
 			}
 		}
 	case record.KindList:
 		s := dst.SetEmptySlice()
 		for _, e := range v.List {
-			setValue(s.AppendEmpty(), e)
+			setValue(s.AppendEmpty(), e, "")
 		}
 	case record.KindNull:
+	}
+}
+
+// setInt copies an integer value into dst, as text for the kinds OpenTelemetry has no type for.
+func setInt(dst pcommon.Value, v record.Value) {
+	switch v.Semantic {
+	case record.SemanticNone, record.SemanticFloat32:
+		dst.SetInt(v.I64)
+	case record.SemanticUnsigned:
+		if v.I64 >= 0 {
+			dst.SetInt(v.I64)
+		} else {
+			dst.SetStr(strconv.FormatUint(uint64(v.I64), 10)) //nolint:gosec // The bits are an unsigned number.
+		}
+	case record.SemanticDate, record.SemanticTimestampMillis, record.SemanticTimestampMicros,
+		record.SemanticTimestampNanos:
+		dst.SetStr(string(appendText(nil, v)))
 	}
 }
