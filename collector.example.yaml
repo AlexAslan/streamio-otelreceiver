@@ -1,0 +1,16 @@
+receivers:
+  streamiofile:
+    include: [./sample/*.parquet]
+    timestamp_field: time
+    severity_field: level
+    body_field: message
+
+exporters:
+  debug:
+    verbosity: detailed
+
+service:
+  pipelines:
+    logs:
+      receivers: [streamiofile]
+      exporters: [debug]

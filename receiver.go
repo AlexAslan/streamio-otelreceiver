@@ -1,0 +1,233 @@
+package streamiofilereceiver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/AlexAslan/streamio"
+	"github.com/AlexAslan/streamio/record"
+	"go.opentelemetry.io/collector/component"
+	"go.opentelemetry.io/collector/consumer"
+	"go.opentelemetry.io/collector/receiver"
+	"go.uber.org/zap"
+)
+
+// formatFor maps a configured format name to streamio's, reporting false for auto.
+func formatFor(name string) (streamio.Format, bool) {
+	switch name {
+	case "ndjson":
+		return streamio.FormatJSON, true
+	case "parquet":
+		return streamio.FormatParquet, true
+	case "arrow":
+		return streamio.FormatArrow, true
+	case "csv":
+		return streamio.FormatCSV, true
+	case "tsv":
+		return streamio.FormatTSV, true
+	default:
+		return "", false
+	}
+}
+
+// stamp identifies a version of a file, so a file that changed is read again.
+type stamp struct {
+	modTime time.Time
+	size    int64
+}
+
+type fileReceiver struct {
+	cfg    *Config
+	next   consumer.Logs
+	logger *zap.Logger
+	done   map[string]stamp
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+}
+
+func newReceiver(cfg *Config, settings receiver.Settings, next consumer.Logs) *fileReceiver {
+	return &fileReceiver{cfg: cfg, next: next, logger: settings.Logger, done: map[string]stamp{}}
+}
+
+// Start begins reading in the background; it returns at once.
+func (r *fileReceiver) Start(_ context.Context, _ component.Host) error {
+	// The context Start receives ends when startup does, so the run gets its own.
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		r.run(ctx)
+	}()
+	return nil
+}
+
+// Shutdown stops reading and waits for the batch in flight to be delivered.
+func (r *fileReceiver) Shutdown(context.Context) error {
+	if r.cancel != nil {
+		r.cancel()
+	}
+	r.wg.Wait()
+	return nil
+}
+
+func (r *fileReceiver) run(ctx context.Context) {
+	r.scan(ctx)
+	if r.cfg.PollInterval <= 0 {
+		r.logger.Info("finished reading the matched files")
+		return
+	}
+
+	ticker := time.NewTicker(r.cfg.PollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			r.scan(ctx)
+		}
+	}
+}
+
+// scan reads every matching file that is new or has changed since it was last read.
+func (r *fileReceiver) scan(ctx context.Context) {
+	files, err := r.matches()
+	if err != nil {
+		r.logger.Error("could not list files", zap.Error(err))
+		return
+	}
+
+	for _, path := range files {
+		if ctx.Err() != nil {
+			return
+		}
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			r.logger.Warn("could not stat file", zap.String("path", path), zap.Error(statErr))
+			continue
+		}
+		current := stamp{modTime: info.ModTime(), size: info.Size()}
+
+		r.mu.Lock()
+		seen := r.done[path] == current
+		r.mu.Unlock()
+		if seen {
+			continue
+		}
+
+		if err = r.readFile(ctx, path); err != nil {
+			r.logger.Error("could not read file", zap.String("path", path), zap.Error(err))
+			continue
+		}
+		r.mu.Lock()
+		r.done[path] = current
+		r.mu.Unlock()
+	}
+}
+
+// matches expands Include and Exclude into a sorted, de-duplicated list of files.
+func (r *fileReceiver) matches() ([]string, error) {
+	set := map[string]struct{}{}
+	for _, pattern := range r.cfg.Include {
+		found, err := filepath.Glob(pattern)
+		if err != nil {
+			return nil, fmt.Errorf("include %q: %w", pattern, err)
+		}
+		for _, p := range found {
+			if info, statErr := os.Stat(p); statErr == nil && info.Mode().IsRegular() {
+				set[p] = struct{}{}
+			}
+		}
+	}
+	for _, pattern := range r.cfg.Exclude {
+		for p := range set {
+			if ok, err := filepath.Match(pattern, p); err != nil {
+				return nil, fmt.Errorf("exclude %q: %w", pattern, err)
+			} else if ok {
+				delete(set, p)
+			}
+		}
+	}
+
+	files := make([]string, 0, len(set))
+	for p := range set {
+		files = append(files, p)
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+// readFile hands every row of path to the pipeline.
+func (r *fileReceiver) readFile(ctx context.Context, path string) error {
+	start := time.Now()
+	m := newMapper(r.cfg, path)
+
+	var skipped int64
+	var skippedMu sync.Mutex
+	opts := []streamio.Option{
+		streamio.WithParallelWorkers(r.workers()),
+		streamio.WithBatchSize(r.cfg.BatchSize),
+		streamio.WithCSVHasHeader(r.cfg.CSVHasHeader),
+	}
+	if f, ok := formatFor(r.cfg.Format); ok {
+		opts = append(opts, streamio.WithInputFormat(f))
+	}
+	if r.cfg.MaxRowErrors > 0 {
+		opts = append(opts, streamio.WithMaxRowErrors(r.cfg.MaxRowErrors, func(error) {
+			skippedMu.Lock()
+			skipped++
+			skippedMu.Unlock()
+		}))
+	}
+
+	var rows int64
+	var rowsMu sync.Mutex
+	result, err := streamio.ConsumeFile(ctx, path, func() (streamio.RecordConsumer, error) {
+		return consumerFunc(func(recs []record.Record) error {
+			b := m.newBatch()
+			for _, rec := range recs {
+				b.add(rec)
+			}
+			if b.count == 0 {
+				return nil
+			}
+			if consumeErr := r.next.ConsumeLogs(ctx, b.logs); consumeErr != nil {
+				return consumeErr
+			}
+			rowsMu.Lock()
+			rows += int64(b.count)
+			rowsMu.Unlock()
+			return nil
+		}), nil
+	}, opts...)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		return err
+	}
+
+	r.logger.Info("read file",
+		zap.String("path", path), zap.Int64("records", rows), zap.Int64("rows_skipped", skipped),
+		zap.Duration("took", time.Since(start)), zap.Int64("rows_filtered", result.Stats.RowsSkipped))
+	return nil
+}
+
+func (r *fileReceiver) workers() int {
+	if r.cfg.Workers > 0 {
+		return r.cfg.Workers
+	}
+	return runtime.GOMAXPROCS(0)
+}
+
+// consumerFunc adapts a function to streamio.RecordConsumer.
+type consumerFunc func([]record.Record) error
+
+func (f consumerFunc) Consume(recs []record.Record) error { return f(recs) }

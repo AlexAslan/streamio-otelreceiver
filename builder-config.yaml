@@ -1,0 +1,12 @@
+dist:
+  name: otelcol-streamio
+  description: A collector that can bulk-load files
+  output_path: ./dist
+
+receivers:
+  - gomod: github.com/AlexAslan/streamio-otelreceiver v0.0.0
+    path: .
+
+exporters:
+  - gomod: go.opentelemetry.io/collector/exporter/debugexporter v0.167.0
+  - gomod: go.opentelemetry.io/collector/exporter/otlpexporter v0.167.0
