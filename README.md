@@ -51,7 +51,7 @@ receivers:
 
 | Source | Log record |
 |---|---|
-| `fields.timestamp` | `Timestamp`. Native Parquet/Arrow timestamps and dates are used as they are; text is read as RFC 3339 or the given layout; numbers per `fields.timestamp_format` (`auto` guesses seconds, milliseconds, microseconds or nanoseconds from the size). |
+| `fields.timestamp` | `Timestamp`. Native Parquet/Arrow timestamps and dates are used as they are; text is read as RFC 3339 or the given layout; numbers, and text that is only digits, per `fields.timestamp_format` (`auto` guesses seconds, milliseconds, microseconds or nanoseconds from the size). |
 | (always) | `ObservedTimestamp` is the time the row was read. |
 | `fields.severity` | `SeverityText` as written, and `SeverityNumber` from the usual names (trace, debug, info, warn, error, fatal and common aliases). |
 | `fields.body` | `Body`, with its type kept (string, int, double, bool, map, list). |
@@ -74,9 +74,15 @@ no such types. Unsigned integers above the int64 range become strings.
 - Parquet and Arrow files with flat columns are read column by column (`formats.parquet.columnar` and
   `formats.arrow.columnar`, both on by default), which skips building a record per row and shares one string per dictionary entry. Other
   files, and any file with nested columns, are read as records with no change in output.
-- On this machine, into a consumer that only counts rows: 5M to 9M rows/s from Parquet (more with more row groups), 2M from NDJSON
-  (see `bench/` for a comparison with `filelogreceiver` and `otlpjsonfilereceiver`). A real pipeline will
-  be limited by its exporter.
+- On this machine, into a consumer that only counts rows: about 9M to 10M rows/s from Parquet and
+  Arrow, 2M from NDJSON and 1.7M to 1.8M from CSV and TSV, which is 5 to 7 times `filelogreceiver` on
+  the same files (see [`bench/`](bench/README.md)). A real pipeline will be limited by its exporter.
+
+## Documentation
+
+[`docs/`](docs/README.md) explains the data flow with diagrams: [architecture](docs/architecture.md),
+[how a row becomes a log record](docs/data-model.md), [configuration](docs/configuration.md),
+[delivery guarantees](docs/delivery.md) and [performance](docs/performance.md).
 
 ## Building a collector with it
 

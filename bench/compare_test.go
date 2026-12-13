@@ -1,5 +1,8 @@
 // Package bench compares streamiofilereceiver with the contrib filelogreceiver and
 // otlpjsonfilereceiver on the same rows, each reading a file into a consumer that only counts.
+//
+// Every format a contrib receiver can read is run through both, so a row of the results compares
+// like with like; formats only this receiver reads (Parquet, Arrow) are reported for reference.
 package bench
 
 import (
@@ -7,11 +10,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
+	"github.com/apache/arrow-go/v18/arrow/ipc"
+	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filelogreceiver"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/receiver/otlpjsonfilereceiver"
 	parquetgo "github.com/parquet-go/parquet-go"
@@ -117,92 +126,256 @@ func writeOTLPJSON(tb testing.TB, dir string, rs []row) string {
 	return path
 }
 
+// writeDelimited writes a header line and then one delimited line per row. No value needs quoting.
+func writeDelimited(tb testing.TB, dir, name string, delim string, rs []row) string {
+	tb.Helper()
+	var sb strings.Builder
+	sb.WriteString(strings.Join([]string{"time", "service", "level", "msg", "host", "path", "status", "latency", "user", "ok"}, delim))
+	sb.WriteByte('\n')
+	for _, r := range rs {
+		sb.WriteString(strings.Join([]string{
+			strconv.FormatInt(r.Time, 10), r.Service, r.Level, r.Msg, r.Host, r.Path,
+			strconv.FormatInt(r.Status, 10), strconv.FormatFloat(r.Latency, 'g', -1, 64), r.User,
+			strconv.FormatBool(r.OK),
+		}, delim))
+		sb.WriteByte('\n')
+	}
+	path := filepath.Join(dir, name)
+	require.NoError(tb, os.WriteFile(path, []byte(sb.String()), 0o600))
+	return path
+}
+
+func writeArrow(tb testing.TB, dir string, rs []row) string {
+	tb.Helper()
+	schema := arrow.NewSchema([]arrow.Field{
+		{Name: "time", Type: &arrow.TimestampType{Unit: arrow.Millisecond}},
+		{Name: "service", Type: arrow.BinaryTypes.String},
+		{Name: "level", Type: arrow.BinaryTypes.String},
+		{Name: "msg", Type: arrow.BinaryTypes.String},
+		{Name: "host", Type: arrow.BinaryTypes.String},
+		{Name: "path", Type: arrow.BinaryTypes.String},
+		{Name: "status", Type: arrow.PrimitiveTypes.Int64},
+		{Name: "latency", Type: arrow.PrimitiveTypes.Float64},
+		{Name: "user", Type: arrow.BinaryTypes.String},
+		{Name: "ok", Type: arrow.FixedWidthTypes.Boolean},
+	}, nil)
+
+	path := filepath.Join(dir, "rows.arrow")
+	f, err := os.Create(path)
+	require.NoError(tb, err)
+	w, err := ipc.NewFileWriter(f, ipc.WithSchema(schema))
+	require.NoError(tb, err)
+	bld := array.NewRecordBuilder(memory.DefaultAllocator, schema)
+	defer bld.Release()
+
+	const perBatch = 50_000
+	for start := 0; start < len(rs); start += perBatch {
+		for _, r := range rs[start:min(start+perBatch, len(rs))] {
+			bld.Field(0).(*array.TimestampBuilder).Append(arrow.Timestamp(r.Time))
+			bld.Field(1).(*array.StringBuilder).Append(r.Service)
+			bld.Field(2).(*array.StringBuilder).Append(r.Level)
+			bld.Field(3).(*array.StringBuilder).Append(r.Msg)
+			bld.Field(4).(*array.StringBuilder).Append(r.Host)
+			bld.Field(5).(*array.StringBuilder).Append(r.Path)
+			bld.Field(6).(*array.Int64Builder).Append(r.Status)
+			bld.Field(7).(*array.Float64Builder).Append(r.Latency)
+			bld.Field(8).(*array.StringBuilder).Append(r.User)
+			bld.Field(9).(*array.BooleanBuilder).Append(r.OK)
+		}
+		rec := bld.NewRecordBatch()
+		require.NoError(tb, w.Write(rec))
+		rec.Release()
+	}
+	require.NoError(tb, w.Close())
+	require.NoError(tb, f.Close())
+	return path
+}
+
 type factory interface {
 	CreateDefaultConfig() component.Config
 	CreateLogs(context.Context, receiver.Settings, component.Config, consumer.Logs) (receiver.Logs, error)
 	Type() component.Type
 }
 
-// runOnce starts a receiver and returns when it has delivered every row.
-func runOnce(b *testing.B, f factory, cfg component.Config) {
-	b.Helper()
+// run starts a receiver, hands every batch it delivers to onLogs, and returns once rows records
+// have arrived.
+func run(tb testing.TB, f factory, cfg component.Config, onLogs func(plog.Logs)) {
+	tb.Helper()
 
 	var n atomic.Int64
 	done := make(chan struct{})
+	var once sync.Once
 	next, err := consumer.NewLogs(func(_ context.Context, l plog.Logs) error {
-		if n.Add(int64(l.LogRecordCount())) == rows {
-			close(done)
+		onLogs(l)
+		if n.Add(int64(l.LogRecordCount())) >= rows {
+			once.Do(func() { close(done) })
 		}
 		return nil
 	})
-	require.NoError(b, err)
+	require.NoError(tb, err)
 
 	r, err := f.CreateLogs(context.Background(), receivertest.NewNopSettings(f.Type()), cfg, next)
-	require.NoError(b, err)
-	require.NoError(b, r.Start(context.Background(), componenttest.NewNopHost()))
+	require.NoError(tb, err)
+	require.NoError(tb, r.Start(context.Background(), componenttest.NewNopHost()))
 	select {
 	case <-done:
 	case <-time.After(10 * time.Minute):
-		b.Fatalf("timed out with %d of %d rows", n.Load(), rows)
+		tb.Fatalf("timed out with %d of %d rows", n.Load(), rows)
 	}
-	require.NoError(b, r.Shutdown(context.Background()))
+	require.NoError(tb, r.Shutdown(context.Background()))
 }
 
-func measure(b *testing.B, f factory, mk func() component.Config) {
+func measure(b *testing.B, c benchCase) {
 	b.Helper()
 	b.ReportAllocs()
+	cpuStart := cpuTime()
 	for b.Loop() {
-		runOnce(b, f, mk())
+		run(b, c.f, c.cfg(b), func(plog.Logs) {})
 	}
 	b.ReportMetric(float64(rows)*float64(b.N)/b.Elapsed().Seconds(), "rows/s")
+	b.ReportMetric((cpuTime()-cpuStart).Seconds()/float64(b.N), "cpu-s/op")
 }
 
-func unmarshal(b *testing.B, f factory, raw map[string]any) component.Config {
-	b.Helper()
+func unmarshal(tb testing.TB, f factory, raw map[string]any) component.Config {
+	tb.Helper()
 	cfg := f.CreateDefaultConfig()
-	require.NoError(b, confmap.NewFromStringMap(raw).Unmarshal(cfg))
+	require.NoError(tb, confmap.NewFromStringMap(raw).Unmarshal(cfg))
 	return cfg
 }
 
-func BenchmarkCompare(b *testing.B) {
-	dir := b.TempDir()
+// benchCase is one receiver reading one file.
+type benchCase struct {
+	f   factory
+	cfg func(testing.TB) component.Config
+	// name is "<receiver>/<format>"; group is the format, for comparing receivers on it.
+	name string
+}
+
+var columns = []any{"time", "service", "level", "msg", "host", "path", "status", "latency", "user", "ok"}
+
+// cases builds every receiver and format pair, writing each file once.
+func cases(tb testing.TB) []benchCase {
+	tb.Helper()
+	dir := tb.TempDir()
 	rs := data()
-	parquet := writeParquet(b, dir, rs)
-	ndjson := writeNDJSON(b, dir, rs)
-	otlp := writeOTLPJSON(b, dir, rs)
 
 	streamio := streamiofilereceiver.NewFactory()
-	streamioCfg := func(path string) func() component.Config {
-		return func() component.Config {
-			return unmarshal(b, streamio, map[string]any{
-				"include": []any{path}, "fields": map[string]any{"timestamp": "time", "severity": "level",
-					"body": "msg", "resource": []any{"service"}},
+	streamioCase := func(format, path string) benchCase {
+		return benchCase{name: "streamio/" + format, f: streamio, cfg: func(tb testing.TB) component.Config {
+			return unmarshal(tb, streamio, map[string]any{
+				"include": []any{path},
+				"fields": map[string]any{
+					"timestamp": "time", "severity": "level", "body": "msg", "resource": []any{"service"},
+				},
 			})
-		}
+		}}
 	}
-	b.Run("streamio/parquet", func(b *testing.B) { measure(b, streamio, streamioCfg(parquet)) })
-	b.Run("streamio/ndjson", func(b *testing.B) { measure(b, streamio, streamioCfg(ndjson)) })
 
 	filelog := filelogreceiver.NewFactory()
-	b.Run("filelog/ndjson", func(b *testing.B) {
-		measure(b, filelog, func() component.Config {
-			return unmarshal(b, filelog, map[string]any{
-				"include": []any{ndjson}, "start_at": "beginning", "poll_interval": "10ms",
-				"operators": []any{map[string]any{
-					"type":      "json_parser",
-					"timestamp": map[string]any{"parse_from": "attributes.time", "layout_type": "epoch", "layout": "ms"},
-					"severity":  map[string]any{"parse_from": "attributes.level"},
-				}},
+	timeAndSeverity := map[string]any{
+		"timestamp": map[string]any{"parse_from": "attributes.time", "layout_type": "epoch", "layout": "ms"},
+		"severity":  map[string]any{"parse_from": "attributes.level"},
+	}
+	filelogCase := func(format, path string, op map[string]any) benchCase {
+		merged := func() map[string]any {
+			out := map[string]any{}
+			for k, v := range timeAndSeverity {
+				out[k] = v
+			}
+			for k, v := range op {
+				out[k] = v
+			}
+			return out
+		}
+		return benchCase{name: "filelog/" + format, f: filelog, cfg: func(tb testing.TB) component.Config {
+			return unmarshal(tb, filelog, map[string]any{
+				"include": []any{path}, "start_at": "beginning", "poll_interval": "10ms",
+				"operators": []any{merged()},
 			})
-		})
-	})
+		}}
+	}
 
+	csvPath := writeDelimited(tb, dir, "rows.csv", ",", rs)
+	tsvPath := writeDelimited(tb, dir, "rows.tsv", "\t", rs)
+	ndjsonPath := writeNDJSON(tb, dir, rs)
 	otlpjson := otlpjsonfilereceiver.NewFactory()
-	b.Run("otlpjsonfile/otlpjson", func(b *testing.B) {
-		measure(b, otlpjson, func() component.Config {
-			return unmarshal(b, otlpjson, map[string]any{
-				"include": []any{otlp}, "start_at": "beginning", "poll_interval": "10ms",
+	otlpPath := writeOTLPJSON(tb, dir, rs)
+	header := strings.Join(func() []string {
+		out := make([]string, len(columns))
+		for i, c := range columns {
+			out[i] = c.(string)
+		}
+		return out
+	}(), ",")
+
+	return []benchCase{
+		streamioCase("parquet", writeParquet(tb, dir, rs)),
+		streamioCase("arrow", writeArrow(tb, dir, rs)),
+		streamioCase("ndjson", ndjsonPath),
+		filelogCase("ndjson", ndjsonPath, map[string]any{"type": "json_parser"}),
+		streamioCase("csv", csvPath),
+		// The header line is read as a data row (its time does not parse), so filelog delivers one
+		// extra record that the checks below leave out.
+		filelogCase("csv", csvPath, map[string]any{"type": "csv_parser", "header": header}),
+		streamioCase("tsv", tsvPath),
+		filelogCase("tsv", tsvPath, map[string]any{
+			"type": "csv_parser", "header": strings.ReplaceAll(header, ",", "\t"), "delimiter": "\t",
+		}),
+		{name: "otlpjsonfile/otlpjson", f: otlpjson, cfg: func(tb testing.TB) component.Config {
+			return unmarshal(tb, otlpjson, map[string]any{
+				"include": []any{otlpPath}, "start_at": "beginning", "poll_interval": "10ms",
 			})
+		}},
+	}
+}
+
+func BenchmarkCompare(b *testing.B) {
+	for _, c := range cases(b) {
+		b.Run(c.name, func(b *testing.B) { measure(b, c) })
+	}
+}
+
+// TestOutputsAgree reads every file once and checks that all receivers deliver the same rows, as far
+// as time and severity go, so the benchmark compares receivers doing the same work.
+func TestOutputsAgree(t *testing.T) {
+	want := data()
+	var wantSum, wantErrors int64
+	for _, r := range want {
+		wantSum += r.Time
+		if r.Level == "error" {
+			wantErrors++
+		}
+	}
+
+	for _, c := range cases(t) {
+		t.Run(c.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var timed, sum, errors int64
+			run(t, c.f, c.cfg(t), func(l plog.Logs) {
+				var lt, ls, le int64
+				for _, rl := range l.ResourceLogs().All() {
+					for _, sl := range rl.ScopeLogs().All() {
+						for _, lr := range sl.LogRecords().All() {
+							if lr.Timestamp() == 0 {
+								continue
+							}
+							lt++
+							ls += int64(lr.Timestamp()) / int64(time.Millisecond)
+							if lr.SeverityText() == "error" {
+								le++
+							}
+						}
+					}
+				}
+				mu.Lock()
+				timed, sum, errors = timed+lt, sum+ls, errors+le
+				mu.Unlock()
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, int64(rows), timed, "records with a time")
+			require.Equal(t, wantSum, sum, "sum of times in ms")
+			require.Equal(t, wantErrors, errors, "records with severity error")
 		})
-	})
+	}
 }

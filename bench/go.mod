@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/AlexAslan/streamio-otelreceiver v0.0.0
+	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filelogreceiver v0.167.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/receiver/otlpjsonfilereceiver v0.167.0
 	github.com/parquet-go/parquet-go v0.33.1
@@ -20,7 +21,6 @@ require (
 require (
 	github.com/AlexAslan/streamio v0.0.11 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
-	github.com/apache/arrow-go/v18 v18.9.0 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
