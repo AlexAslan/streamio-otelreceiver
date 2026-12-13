@@ -234,6 +234,7 @@ func measure(b *testing.B, c benchCase) {
 	}
 	b.ReportMetric(float64(rows)*float64(b.N)/b.Elapsed().Seconds(), "rows/s")
 	b.ReportMetric((cpuTime()-cpuStart).Seconds()/float64(b.N), "cpu-s/op")
+	b.ReportMetric(peakRSS()/(1<<20), "peak-rss-MB")
 }
 
 func unmarshal(tb testing.TB, f factory, raw map[string]any) component.Config {
@@ -253,11 +254,27 @@ type benchCase struct {
 
 var columns = []any{"time", "service", "level", "msg", "host", "path", "status", "latency", "user", "ok"}
 
+// rowsFor returns the rows to write, or nil when every file is already in dir.
+func rowsFor(tb testing.TB, dir string) []row {
+	tb.Helper()
+	for _, name := range []string{"rows.parquet", "rows.arrow", "rows.ndjson", "rows.csv", "rows.tsv", "rows.otlp.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			return data()
+		}
+	}
+	return nil
+}
+
 // cases builds every receiver and format pair, writing each file once.
 func cases(tb testing.TB) []benchCase {
 	tb.Helper()
-	dir := tb.TempDir()
-	rs := data()
+	// BENCH_DIR keeps the generated files between runs, so each case can run in its own process and
+	// its peak memory is not hidden behind the cost of writing the files.
+	dir := os.Getenv("BENCH_DIR")
+	if dir == "" {
+		dir = tb.TempDir()
+	}
+	rs := rowsFor(tb, dir)
 
 	streamio := streamiofilereceiver.NewFactory()
 	streamioCase := func(format, path string) benchCase {
@@ -295,11 +312,17 @@ func cases(tb testing.TB) []benchCase {
 		}}
 	}
 
-	csvPath := writeDelimited(tb, dir, "rows.csv", ",", rs)
-	tsvPath := writeDelimited(tb, dir, "rows.tsv", "\t", rs)
-	ndjsonPath := writeNDJSON(tb, dir, rs)
+	fileOf := func(name string, write func() string) string {
+		if rs == nil {
+			return filepath.Join(dir, name)
+		}
+		return write()
+	}
+	csvPath := fileOf("rows.csv", func() string { return writeDelimited(tb, dir, "rows.csv", ",", rs) })
+	tsvPath := fileOf("rows.tsv", func() string { return writeDelimited(tb, dir, "rows.tsv", "\t", rs) })
+	ndjsonPath := fileOf("rows.ndjson", func() string { return writeNDJSON(tb, dir, rs) })
 	otlpjson := otlpjsonfilereceiver.NewFactory()
-	otlpPath := writeOTLPJSON(tb, dir, rs)
+	otlpPath := fileOf("rows.otlp.json", func() string { return writeOTLPJSON(tb, dir, rs) })
 	header := strings.Join(func() []string {
 		out := make([]string, len(columns))
 		for i, c := range columns {
@@ -309,8 +332,8 @@ func cases(tb testing.TB) []benchCase {
 	}(), ",")
 
 	return []benchCase{
-		streamioCase("parquet", writeParquet(tb, dir, rs)),
-		streamioCase("arrow", writeArrow(tb, dir, rs)),
+		streamioCase("parquet", fileOf("rows.parquet", func() string { return writeParquet(tb, dir, rs) })),
+		streamioCase("arrow", fileOf("rows.arrow", func() string { return writeArrow(tb, dir, rs) })),
 		streamioCase("ndjson", ndjsonPath),
 		filelogCase("ndjson", ndjsonPath, map[string]any{"type": "json_parser"}),
 		streamioCase("csv", csvPath),

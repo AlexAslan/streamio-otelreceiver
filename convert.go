@@ -48,6 +48,9 @@ type mapper struct {
 	resource map[string]struct{}
 	now      func() time.Time
 	file     string
+	// roles is how many columns go somewhere other than the attributes, so a row's attribute map
+	// can be sized without them.
+	roles int
 }
 
 func newMapper(cfg *Config, file string) *mapper {
@@ -55,6 +58,14 @@ func newMapper(cfg *Config, file string) *mapper {
 	for _, name := range cfg.Fields.Resource {
 		m.resource[name] = struct{}{}
 	}
+	for _, name := range []string{
+		cfg.Fields.Timestamp, cfg.Fields.Body, cfg.Fields.Severity, cfg.Fields.TraceID, cfg.Fields.SpanID,
+	} {
+		if name != "" {
+			m.roles++
+		}
+	}
+	m.roles += len(m.resource)
 	return m
 }
 
@@ -62,23 +73,27 @@ func newMapper(cfg *Config, file string) *mapper {
 // resource-field values.
 type batch struct {
 	m      *mapper
-	logs   plog.Logs
 	scopes map[string]plog.LogRecordSlice
+	logs   plog.Logs
 	keyBuf []byte
 	// strs, when set, holds a ready-made Go string for each field of the row being added, or "".
-	strs  []string
-	count int
+	strs []string
+	// observed is when the batch was started, which every record in it is stamped with.
+	observed pcommon.Timestamp
+	count    int
 }
 
 func (m *mapper) newBatch() *batch {
-	return &batch{m: m, logs: plog.NewLogs(), scopes: map[string]plog.LogRecordSlice{}}
+	// Read once per batch: asking the clock for every row was over a tenth of the CPU time.
+	return &batch{
+		m: m, logs: plog.NewLogs(), scopes: map[string]plog.LogRecordSlice{},
+		observed: pcommon.NewTimestampFromTime(m.now()),
+	}
 }
 
 // add maps one row to a log record.
 func (b *batch) add(rec record.Record) {
 	m := b.m
-	observed := pcommon.NewTimestampFromTime(m.now())
-
 	b.keyBuf = b.keyBuf[:0]
 	if len(m.resource) > 0 {
 		for _, f := range m.cfg.Fields.Resource {
@@ -91,7 +106,7 @@ func (b *batch) add(rec record.Record) {
 	records := b.records(rec)
 
 	lr := records.AppendEmpty()
-	lr.SetObservedTimestamp(observed)
+	lr.SetObservedTimestamp(b.observed)
 	b.count++
 
 	var rest pcommon.Map
@@ -101,7 +116,7 @@ func (b *batch) add(rec record.Record) {
 		rest = lr.Attributes()
 	}
 	// Sized up front: growing the map one entry at a time reallocates it for every few columns.
-	rest.EnsureCapacity(len(rec))
+	rest.EnsureCapacity(max(len(rec)-m.roles, 0))
 
 	for i, f := range rec {
 		if !f.Value.IsNull() {
@@ -125,7 +140,10 @@ func (m *mapper) applyField(lr plog.LogRecord, rest pcommon.Map, f record.Field,
 	case m.cfg.Fields.Body:
 		setValue(lr.Body(), f.Value, str)
 	case m.cfg.Fields.Severity:
-		text := string(appendText(nil, f.Value))
+		text := str
+		if text == "" {
+			text = string(appendText(nil, f.Value))
+		}
 		lr.SetSeverityText(text)
 		lr.SetSeverityNumber(severityFor(text))
 	case m.cfg.Fields.TraceID:
@@ -314,6 +332,8 @@ func setValue(dst pcommon.Value, v record.Value, str string) {
 		dst.SetStr(string(v.Str))
 	case record.KindMap:
 		m := dst.SetEmptyMap()
+		// Sized up front: a map of attributes that grows one entry at a time reallocates its slice.
+		m.EnsureCapacity(len(v.Map))
 		for _, f := range v.Map {
 			if !f.Value.IsNull() {
 				setValue(m.PutEmpty(f.Name), f.Value, "")
@@ -321,6 +341,7 @@ func setValue(dst pcommon.Value, v record.Value, str string) {
 		}
 	case record.KindList:
 		s := dst.SetEmptySlice()
+		s.EnsureCapacity(len(v.List))
 		for _, e := range v.List {
 			setValue(s.AppendEmpty(), e, "")
 		}

@@ -17,6 +17,7 @@ compared like with like.
 cd bench
 go test -run TestOutputsAgree ./...                                # do all receivers deliver the same rows?
 go test -run xxx -bench Compare -benchtime=1x -count=5 ./...       # throughput, CPU, allocations
+# peak memory needs one process per case, see below
 ```
 
 ## Are the receivers doing the same work?
@@ -37,25 +38,34 @@ What is *not* the same, and is noted in the table of results:
 ## Results
 
 Apple M3 Max (16 cores), Go 1.27.3, `streamiofilereceiver` with default settings (one worker per CPU),
-mean of 5 runs of 500,000 rows. `rows/s` is wall time; `CPU s` is process CPU time per run, which
-includes the garbage collector; `allocs` is per run.
+500,000 rows. The `streamio` rows were re-run after the changes in `convert.go` that read the clock
+once per batch, reuse a dictionary's severity string and size the attribute map without the columns
+that have a role; the contrib rows are from the earlier run. Each case ran in its own process, three times in rotation, and the table is the mean
+(rows/s also shows the lowest and highest run). `CPU s` is process CPU time per run, including the
+garbage collector. `Peak RSS` is the process's peak resident memory; an idle process holding only the
+benchmark setup is 22 MB. `allocs` is per run.
 
-| Format | Receiver | rows/s | CPU s | MB allocated | allocs |
-|---|---|---:|---:|---:|---:|
-| NDJSON | **streamio** | **2.03 M** | 0.73 | 511 | 9.2 M |
-| NDJSON | filelog | 0.39 M | 2.10 | 1,598 | 28.2 M |
-| CSV | **streamio** | **1.69 M** | 0.50 | 572 | 11.9 M |
-| CSV | filelog | 0.26 M | 4.27 | 4,141 | 28.2 M |
-| TSV | **streamio** | **1.83 M** | 0.46 | 572 | 11.9 M |
-| TSV | filelog | 0.26 M | 4.27 | 4,141 | 28.2 M |
-| OTLP JSON | otlpjsonfile | 0.65 M | 0.85 | 872 | 28.4 M |
-| Parquet | streamio | 9.18 M | 0.53 | 405 | 7.4 M |
-| Arrow | streamio | 10.04 M | 0.49 | 450 | 8.4 M |
+| Format | Receiver | rows/s (min to max) | CPU s | Peak RSS | MB allocated | allocs |
+|---|---|---:|---:|---:|---:|---:|
+| NDJSON | **streamio** | **2.02 M** (1.96 to 2.09) | 0.73 | 218 MB | 424 | 9.2 M |
+| NDJSON | filelog | 0.43 M (0.41 to 0.46) | 1.67 | 30 MB | 1,596 | 28.1 M |
+| CSV | **streamio** | **1.84 M** (1.75 to 1.90) | 0.45 | 131 MB | 484 | 11.9 M |
+| CSV | filelog | 0.29 M (0.28 to 0.31) | 3.07 | 31 MB | 4,138 | 28.2 M |
+| TSV | **streamio** | **1.83 M** (1.80 to 1.84) | 0.45 | 130 MB | 484 | 11.9 M |
+| TSV | filelog | 0.31 M (0.29 to 0.33) | 2.98 | 30 MB | 4,138 | 28.2 M |
+| OTLP JSON | otlpjsonfile | 0.67 M (0.64 to 0.70) | 0.80 | 56 MB | 872 | 28.4 M |
+| Parquet | streamio | 9.46 M (8.23 to 10.20) | 0.49 | 106 MB | 328 | 6.4 M |
+| Arrow | streamio | 10.51 M (9.78 to 10.99) | 0.44 | 151 MB | 362 | 8.4 M |
 
-On the same file, `streamio` is about 5 times faster than `filelog` on NDJSON and 6 to 7 times
-faster on CSV and TSV, and it uses less CPU in total despite using several cores. It also allocates about a third as many
-objects. The Parquet and Arrow rows have no contrib counterpart; they show
-what a columnar format gains over text.
+On the same file, `streamio` is about 4.7 times faster than `filelog` on NDJSON and 6 times faster on
+CSV and TSV, and it uses less total CPU despite using several cores. It also allocates about a third
+as many objects.
+
+**Memory is the other side of that.** `streamio` peaks at 4 to 7 times the memory of `filelog`
+(110 to 218 MB against 30 MB), because 16 workers each hold a batch in flight and decode buffers,
+where `filelog` reads one line at a time. Fewer `workers` lowers it and also lowers throughput. The
+peak does not grow with file size (the Parquet file here is 27 MB, the NDJSON 93 MB), but this has
+only been measured at this one size.
 
 ## Read the numbers with these differences in mind
 
@@ -65,6 +75,8 @@ what a columnar format gains over text.
   `CPU s` column is there so that is visible.
 - Each run includes startup and shutdown, and the consumer does no work, so an exporter would dilute
   all of them.
-- `-benchtime=1x -count=5` gives five single runs per case, not a statistical comparison; treat
+- Three single runs per case, not a statistical comparison; treat
   differences under about 10% as noise. Run `benchstat` on a saved output for more.
-- Peak memory (RSS) is not measured.
+- Peak RSS comes from `getrusage`, so it needs one process per case: the numbers above do that, and
+  running `-bench Compare` in a single process reports a running maximum instead. Set `BENCH_DIR` to a
+  folder to keep the generated files between runs.

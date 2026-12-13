@@ -75,8 +75,8 @@ no such types. Unsigned integers above the int64 range become strings.
   `formats.arrow.columnar`, both on by default), which skips building a record per row and shares one string per dictionary entry. Other
   files, and any file with nested columns, are read as records with no change in output.
 - On this machine, into a consumer that only counts rows: about 9M to 10M rows/s from Parquet and
-  Arrow, 2M from NDJSON and 1.7M to 1.8M from CSV and TSV, which is 5 to 7 times `filelogreceiver` on
-  the same files (see [`bench/`](bench/README.md)). A real pipeline will be limited by its exporter.
+  Arrow, 2M from NDJSON and 1.8M from CSV and TSV, which is 4.7 to 6 times `filelogreceiver` on
+  the same files, at several times its peak memory (see [`bench/`](bench/README.md)). A real pipeline will be limited by its exporter.
 
 ## Documentation
 
