@@ -10,6 +10,7 @@ does the reading.
 | [data-model.md](data-model.md) | How a row becomes a log record: columns to fields, timestamps, severity, types. |
 | [configuration.md](configuration.md) | Every setting, its default, and worked examples. |
 | [delivery.md](delivery.md) | Ordering, retries, duplicates and restarts: what the receiver promises and what it does not. |
+| [distribution.md](distribution.md) | Release archives, the container image, how to verify them, and how a release is made. |
 | [performance.md](performance.md) | Why it is fast, what the numbers are, and how to measure them. |
 | [../bench/README.md](../bench/README.md) | The comparison with `filelogreceiver` and `otlpjsonfilereceiver`. |
 

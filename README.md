@@ -13,8 +13,8 @@ own module so the OpenTelemetry dependencies never reach streamio.
 go get github.com/AlexAslan/streamio-otelreceiver
 ```
 
-Add `streamiofilereceiver.NewFactory()` to your collector's receivers, or build one with `ocb` (see
-below).
+Add `streamiofilereceiver.NewFactory()` to your collector's receivers, or get a ready-made collector: release archives and a container image are published (see
+below, and [docs/distribution.md](docs/distribution.md)).
 
 ## Configuration
 
