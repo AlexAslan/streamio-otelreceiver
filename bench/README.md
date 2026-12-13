@@ -80,3 +80,8 @@ only been measured at this one size.
 - Peak RSS comes from `getrusage`, so it needs one process per case: the numbers above do that, and
   running `-bench Compare` in a single process reports a running maximum instead. Set `BENCH_DIR` to a
   folder to keep the generated files between runs.
+
+## In CI
+
+Pull requests get a benchstat comparison of the in-package `BenchmarkReceiver_*` benchmarks against the base
+branch. The real-file benchmark and this module are left out of it.
