@@ -63,7 +63,7 @@ To get other components, add the receiver to your own `ocb` manifest:
 
 ```yaml
 receivers:
-  - gomod: github.com/AlexAslan/streamio-otelreceiver v0.0.4
+  - gomod: github.com/AlexAslan/streamio-otelreceiver v0.0.5
     import: github.com/AlexAslan/streamio-otelreceiver
     name: streamiofilereceiver
 ```
@@ -75,6 +75,57 @@ valid Go package name. To build the collector in this repository instead:
 go install go.opentelemetry.io/collector/cmd/builder@v0.167.0
 builder --config builder-config.yaml
 ./dist/otelcol-streamio --config collector.yaml
+```
+
+## What the prebuilt collector contains
+
+The archives and the image are built from `builder-config.yaml`:
+
+| Kind | Components |
+|---|---|
+| Receiver | `streamiofile` |
+| Exporters | `debug`, `nop`, `otlp`, `otlphttp`, `file`, `clickhouse`, `elasticsearch`, `opensearch` |
+| Processors | `batch`, `memory_limiter`, `transform` |
+| Extensions | `basicauth`, `pprof` |
+
+## Using other exporters
+
+The receiver only produces logs and hands them to the next component in the pipeline, so any exporter
+that accepts logs works with it. If the one you need is not in the table above, copy
+`builder-config.yaml`, add it, and build:
+
+```yaml
+exporters:
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/exporter/lokiexporter v0.167.0
+```
+
+Keep the component versions in step with the collector version in the manifest, and check that a
+component's module has a release at that version: some contrib components, such as `transformprocessor`,
+use their own v1 versioning.
+
+The receiver can read faster than most backends accept data, so put `memory_limiter` first and `batch`
+last, and give the exporter a sending queue and retries:
+
+```yaml
+receivers:
+  streamiofile:
+    # ...
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+  batch: {}
+exporters:
+  elasticsearch:
+    endpoint: https://es.example.com:9200
+    sending_queue:
+      enabled: true
+service:
+  pipelines:
+    logs:
+      receivers: [streamiofile]
+      processors: [memory_limiter, batch]
+      exporters: [elasticsearch]
 ```
 
 ## How a release is made
