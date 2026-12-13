@@ -6,22 +6,24 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/AlexAslan/streamio-otelreceiver/internal/logmap"
 )
 
 // Where the columns that are not given a role end up on the log record.
 const (
-	UnmappedAttributes = "attributes"
-	UnmappedBody       = "body"
+	UnmappedAttributes = logmap.UnmappedAttributes
+	UnmappedBody       = logmap.UnmappedBody
 )
 
 // Timestamp formats besides a Go time layout, which any other value is taken to be.
 const (
-	TimestampAuto   = "auto"
-	TimestampRFC339 = "rfc3339"
-	TimestampUnixS  = "unix_s"
-	TimestampUnixMS = "unix_ms"
-	TimestampUnixUS = "unix_us"
-	TimestampUnixNS = "unix_ns"
+	TimestampAuto   = logmap.TimestampAuto
+	TimestampRFC339 = logmap.TimestampRFC339
+	TimestampUnixS  = logmap.TimestampUnixS
+	TimestampUnixMS = logmap.TimestampUnixMS
+	TimestampUnixUS = logmap.TimestampUnixUS
+	TimestampUnixNS = logmap.TimestampUnixNS
 )
 
 var (
@@ -160,4 +162,9 @@ func (c *Config) Validate() error {
 		}
 	}
 	return nil
+}
+
+// mapping is the part of the configuration that decides how a row becomes a log record.
+func (c *Config) mapping() logmap.Options {
+	return logmap.Options{ResourceAttributes: c.ResourceAttributes, Fields: logmap.Fields(c.Fields)}
 }

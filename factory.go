@@ -10,21 +10,20 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
+
+	"github.com/AlexAslan/streamio-otelreceiver/internal/metadata"
 )
 
 var errWrongConfig = errors.New("streamiofile: unexpected config type")
-
-// typeStr is the receiver's name in a collector configuration.
-const typeStr = "streamiofile"
 
 // NewFactory returns the receiver's factory, to be listed in a collector build.
 //
 //nolint:ireturn // The collector API returns its factory as an interface.
 func NewFactory() receiver.Factory {
 	return receiver.NewFactory(
-		component.MustNewType(typeStr),
+		metadata.Type,
 		func() component.Config { return createDefaultConfig() },
-		receiver.WithLogs(createLogs, component.StabilityLevelDevelopment),
+		receiver.WithLogs(createLogs, metadata.LogsStability),
 	)
 }
 

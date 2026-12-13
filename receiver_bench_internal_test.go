@@ -12,11 +12,12 @@ import (
 
 	parquetgo "github.com/parquet-go/parquet-go"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+
+	"github.com/AlexAslan/streamio-otelreceiver/internal/metadata"
 )
 
 const benchRows = 200_000
@@ -104,7 +105,7 @@ func benchReceiver(b *testing.B, path string, tune func(*Config)) {
 		})
 		require.NoError(b, err)
 
-		settings := receivertest.NewNopSettings(component.MustNewType(typeStr))
+		settings := receivertest.NewNopSettings(metadata.Type)
 		r, err := NewFactory().CreateLogs(context.Background(), settings, cfg, next)
 		require.NoError(b, err)
 		require.NoError(b, r.Start(context.Background(), componenttest.NewNopHost()))

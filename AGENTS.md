@@ -12,8 +12,11 @@ for the configuration and the mapping rules.
 
 - `config.go` — `Config`, its defaults and `Validate`.
 - `factory.go` — `NewFactory`, the collector's entry point.
-- `receiver.go` — file discovery, polling, reading one file and delivering batches.
-- `convert.go` — the row to log-record mapping (`mapper`, `batch`, timestamp and severity parsing).
+- `receiver.go` — file discovery, polling and reading one file.
+- `internal/logmap` — the row to log-record mapping: `Mapper`, `Batch`, the column consumer and
+  delivery to the next component.
+- `internal/metadata` — the component's type and stability.
+- `testdata/` — configurations for the config test.
 - `builder-config.yaml`, `collector.example.yaml` — an `ocb` manifest and a sample configuration.
 
 ## Build / test / lint
