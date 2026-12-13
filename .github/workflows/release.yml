@@ -56,7 +56,11 @@ jobs:
           TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'dev' }}
         run: |
           version="${TAG#v}"
-          sed "s#^  description:.*#&\n  version: ${version}#" builder-config.yaml > release-config.yaml
+          # The module version is what the collector reports for the receiver; it must be valid semver.
+          module="v${version}"
+          if [ "$TAG" = dev ]; then module="v0.0.0-dev"; fi
+          sed -e "s#^  description:.*#&\n  version: ${version}#" \
+              -e "s#\(streamio-otelreceiver\) v0.0.0#\1 ${module}#" builder-config.yaml > release-config.yaml
           echo "VERSION=${TAG}" >> "$GITHUB_ENV"
 
       - name: Build collector
