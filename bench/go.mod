@@ -19,7 +19,7 @@ require (
 )
 
 require (
-	github.com/AlexAslan/streamio v0.0.13 // indirect
+	github.com/AlexAslan/streamio v0.0.14 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
