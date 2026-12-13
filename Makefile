@@ -31,8 +31,9 @@ deps-setup-lint: ## Install golangci-lint. Used standalone by CI.
 	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/main/install.sh | \
 		sh -s -- -b $(GOPATH_BIN) $(GOLANGCI_LINT_VERSION)
 
-lint: ## Run linters on Go code.
+lint: ## Run linters on Go code, including the benchmark module.
 	$(GOPATH_BIN)/golangci-lint run -v
+	cd bench && $(GOPATH_BIN)/golangci-lint run -v
 
 lint-fix: ## Run linters and perform fixes. Preferably used in local development.
 	$(GOPATH_BIN)/golangci-lint run --fix && \

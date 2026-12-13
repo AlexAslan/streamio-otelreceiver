@@ -38,7 +38,7 @@ What is *not* the same, and is noted in the table of results:
 ## Results
 
 Apple M3 Max (16 cores), Go 1.27.3, `streamiofilereceiver` with default settings (one worker per CPU),
-500,000 rows. The `streamio` rows were re-run after the changes in `convert.go` that read the clock
+500,000 rows. The `streamio` rows were re-run after the changes in the row-to-log mapping (now `internal/logmap`) that read the clock
 once per batch, reuse a dictionary's severity string and size the attribute map without the columns
 that have a role; the contrib rows are from the earlier run. Each case ran in its own process, three times in rotation, and the table is the mean
 (rows/s also shows the lowest and highest run). `CPU s` is process CPU time per run, including the

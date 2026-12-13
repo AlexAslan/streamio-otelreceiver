@@ -152,6 +152,9 @@ linters:
       - std-error-handling
     rules:
       - linters:
+          - gomoddirectives
+        path: bench/go\.mod # The benchmark module builds against this checkout.
+      - linters:
           - godot
         source: (noinspection|TODO)
       - linters:

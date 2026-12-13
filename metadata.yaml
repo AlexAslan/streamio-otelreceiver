@@ -1,0 +1,12 @@
+type: streamiofile
+package_name: streamiofilereceiver
+
+github_project: AlexAslan/streamio-otelreceiver
+
+status:
+  disable_codecov_badge: true
+  class: receiver
+  stability:
+    development: [logs]
+  codeowners:
+    active: [AlexAslan]

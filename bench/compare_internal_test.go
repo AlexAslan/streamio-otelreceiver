@@ -43,15 +43,15 @@ const (
 )
 
 type row struct {
-	Time    int64   `parquet:"time,timestamp(millisecond)"`
 	Service string  `parquet:"service,dict"`
 	Level   string  `parquet:"level,dict"`
 	Msg     string  `parquet:"msg"`
 	Host    string  `parquet:"host,dict"`
 	Path    string  `parquet:"path,dict"`
+	User    string  `parquet:"user"`
+	Time    int64   `parquet:"time,timestamp(millisecond)"`
 	Status  int64   `parquet:"status"`
 	Latency float64 `parquet:"latency"`
-	User    string  `parquet:"user"`
 	OK      bool    `parquet:"ok"`
 }
 
@@ -85,7 +85,9 @@ func writeNDJSON(tb testing.TB, dir string, rs []row) string {
 	tb.Helper()
 	var sb strings.Builder
 	for _, r := range rs {
-		fmt.Fprintf(&sb, `{"time":%d,"service":%q,"level":%q,"msg":%q,"host":%q,"path":%q,"status":%d,"latency":%g,"user":%q,"ok":%t}`+"\n",
+		fmt.Fprintf(&sb,
+			`{"time":%d,"service":%q,"level":%q,"msg":%q,"host":%q,"path":%q,`+
+				`"status":%d,"latency":%g,"user":%q,"ok":%t}`+"\n",
 			r.Time, r.Service, r.Level, r.Msg, r.Host, r.Path, r.Status, r.Latency, r.User, r.OK)
 	}
 	path := filepath.Join(dir, "rows.ndjson")
@@ -130,7 +132,8 @@ func writeOTLPJSON(tb testing.TB, dir string, rs []row) string {
 func writeDelimited(tb testing.TB, dir, name string, delim string, rs []row) string {
 	tb.Helper()
 	var sb strings.Builder
-	sb.WriteString(strings.Join([]string{"time", "service", "level", "msg", "host", "path", "status", "latency", "user", "ok"}, delim))
+	header := []string{"time", "service", "level", "msg", "host", "path", "status", "latency", "user", "ok"}
+	sb.WriteString(strings.Join(header, delim))
 	sb.WriteByte('\n')
 	for _, r := range rs {
 		sb.WriteString(strings.Join([]string{
@@ -237,6 +240,7 @@ func measure(b *testing.B, c benchCase) {
 	b.ReportMetric(peakRSS()/(1<<20), "peak-rss-MB")
 }
 
+//nolint:ireturn // The collector API hands a receiver's config around as an interface.
 func unmarshal(tb testing.TB, f factory, raw map[string]any) component.Config {
 	tb.Helper()
 	cfg := f.CreateDefaultConfig()
@@ -252,6 +256,7 @@ type benchCase struct {
 	name string
 }
 
+//nolint:gochecknoglobals // A fixed list shared by the cases.
 var columns = []any{"time", "service", "level", "msg", "host", "path", "status", "latency", "user", "ok"}
 
 // rowsFor returns the rows to write, or nil when every file is already in dir.
@@ -279,6 +284,7 @@ func cases(tb testing.TB) []benchCase {
 	streamio := streamiofilereceiver.NewFactory()
 	streamioCase := func(format, path string) benchCase {
 		return benchCase{name: "streamio/" + format, f: streamio, cfg: func(tb testing.TB) component.Config {
+			tb.Helper()
 			return unmarshal(tb, streamio, map[string]any{
 				"include": []any{path},
 				"fields": map[string]any{
@@ -305,6 +311,7 @@ func cases(tb testing.TB) []benchCase {
 			return out
 		}
 		return benchCase{name: "filelog/" + format, f: filelog, cfg: func(tb testing.TB) component.Config {
+			tb.Helper()
 			return unmarshal(tb, filelog, map[string]any{
 				"include": []any{path}, "start_at": "beginning", "poll_interval": "10ms",
 				"operators": []any{merged()},
@@ -345,6 +352,7 @@ func cases(tb testing.TB) []benchCase {
 			"type": "csv_parser", "header": strings.ReplaceAll(header, ",", "\t"), "delimiter": "\t",
 		}),
 		{name: "otlpjsonfile/otlpjson", f: otlpjson, cfg: func(tb testing.TB) component.Config {
+			tb.Helper()
 			return unmarshal(tb, otlpjson, map[string]any{
 				"include": []any{otlpPath}, "start_at": "beginning", "poll_interval": "10ms",
 			})
@@ -360,6 +368,8 @@ func BenchmarkCompare(b *testing.B) {
 
 // TestOutputsAgree reads every file once and checks that all receivers deliver the same rows, as far
 // as time and severity go, so the benchmark compares receivers doing the same work.
+//
+//nolint:gocognit // One pass over every receiver and format, which reads best in one place.
 func TestOutputsAgree(t *testing.T) {
 	want := data()
 	var wantSum, wantErrors int64
