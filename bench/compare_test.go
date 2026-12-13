@@ -175,8 +175,8 @@ func BenchmarkCompare(b *testing.B) {
 	streamioCfg := func(path string) func() component.Config {
 		return func() component.Config {
 			return unmarshal(b, streamio, map[string]any{
-				"include": []any{path}, "timestamp_field": "time", "severity_field": "level",
-				"body_field": "msg", "resource_fields": []any{"service"},
+				"include": []any{path}, "fields": map[string]any{"timestamp": "time", "severity": "level",
+					"body": "msg", "resource": []any{"service"}},
 			})
 		}
 	}

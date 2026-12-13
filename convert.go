@@ -51,8 +51,8 @@ type mapper struct {
 }
 
 func newMapper(cfg *Config, file string) *mapper {
-	m := &mapper{cfg: cfg, file: file, now: time.Now, resource: make(map[string]struct{}, len(cfg.ResourceFields))}
-	for _, name := range cfg.ResourceFields {
+	m := &mapper{cfg: cfg, file: file, now: time.Now, resource: make(map[string]struct{}, len(cfg.Fields.Resource))}
+	for _, name := range cfg.Fields.Resource {
 		m.resource[name] = struct{}{}
 	}
 	return m
@@ -81,7 +81,7 @@ func (b *batch) add(rec record.Record) {
 
 	b.keyBuf = b.keyBuf[:0]
 	if len(m.resource) > 0 {
-		for _, f := range m.cfg.ResourceFields {
+		for _, f := range m.cfg.Fields.Resource {
 			if v, ok := rec.Lookup(f); ok {
 				b.keyBuf = appendText(b.keyBuf, v)
 			}
@@ -95,7 +95,7 @@ func (b *batch) add(rec record.Record) {
 	b.count++
 
 	var rest pcommon.Map
-	if m.cfg.Unmapped == UnmappedBody {
+	if m.cfg.Fields.Unmapped == UnmappedBody {
 		rest = lr.Body().SetEmptyMap()
 	} else {
 		rest = lr.Attributes()
@@ -118,21 +118,21 @@ func (b *batch) add(rec record.Record) {
 // str, when not empty, is the text of a string value that is already a Go string.
 func (m *mapper) applyField(lr plog.LogRecord, rest pcommon.Map, f record.Field, str string) {
 	switch f.Name {
-	case m.cfg.TimestampField:
+	case m.cfg.Fields.Timestamp:
 		if ts, ok := m.timestamp(f.Value); ok {
 			lr.SetTimestamp(ts)
 		}
-	case m.cfg.BodyField:
+	case m.cfg.Fields.Body:
 		setValue(lr.Body(), f.Value, str)
-	case m.cfg.SeverityField:
+	case m.cfg.Fields.Severity:
 		text := string(appendText(nil, f.Value))
 		lr.SetSeverityText(text)
 		lr.SetSeverityNumber(severityFor(text))
-	case m.cfg.TraceIDField:
+	case m.cfg.Fields.TraceID:
 		if raw, ok := hexID(f.Value, len(pcommon.TraceID{})); ok {
 			lr.SetTraceID(pcommon.TraceID(raw))
 		}
-	case m.cfg.SpanIDField:
+	case m.cfg.Fields.SpanID:
 		if raw, ok := hexID(f.Value, len(pcommon.SpanID{})); ok {
 			lr.SetSpanID(pcommon.SpanID(raw))
 		}
@@ -158,7 +158,7 @@ func (b *batch) records(rec record.Record) plog.LogRecordSlice {
 	if b.m.file != "" {
 		attrs.PutStr("log.file.path", b.m.file)
 	}
-	for _, name := range b.m.cfg.ResourceFields {
+	for _, name := range b.m.cfg.Fields.Resource {
 		if v, ok := rec.Lookup(name); ok && !v.IsNull() {
 			setValue(attrs.PutEmpty(name), v, "")
 		}
@@ -173,7 +173,7 @@ func (b *batch) records(rec record.Record) plog.LogRecordSlice {
 
 // timestamp reads v as an event time, honoring the configured format.
 func (m *mapper) timestamp(v record.Value) (pcommon.Timestamp, bool) {
-	format := m.cfg.TimestampFormat
+	format := m.cfg.Fields.TimestampFormat
 
 	switch v.Kind {
 	case record.KindInt64:
@@ -242,7 +242,7 @@ func nanos(n int64) (pcommon.Timestamp, bool) {
 
 // parseText reads a timestamp from text: as a number when the format says so, else as a time.
 func (m *mapper) parseText(s string) (pcommon.Timestamp, bool) {
-	format := m.cfg.TimestampFormat
+	format := m.cfg.Fields.TimestampFormat
 	switch format {
 	case TimestampUnixS, TimestampUnixMS, TimestampUnixUS, TimestampUnixNS:
 		if f, err := strconv.ParseFloat(s, 64); err == nil {

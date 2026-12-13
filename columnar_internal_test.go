@@ -82,9 +82,9 @@ func TestColumnarMatchesRecordPath(t *testing.T) {
 	read := func(columnar bool) []string {
 		cfg := createDefaultConfig()
 		cfg.Include = []string{path}
-		cfg.TimestampField, cfg.BodyField = "time", "msg"
-		cfg.ResourceFields = []string{"svc"}
-		cfg.Columnar = columnar
+		cfg.Fields.Timestamp, cfg.Fields.Body = "time", "msg"
+		cfg.Fields.Resource = []string{"svc"}
+		cfg.Formats.Parquet.Columnar = columnar
 		sink := new(consumertest.LogsSink)
 		r := newTestReceiver(t, cfg, sink)
 		require.NoError(t, r.Start(context.Background(), componenttest.NewNopHost()))

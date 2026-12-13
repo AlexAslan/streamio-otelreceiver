@@ -81,8 +81,8 @@ func benchReceiver(b *testing.B, path string, tune func(*Config)) {
 
 	cfg := createDefaultConfig()
 	cfg.Include = []string{path}
-	cfg.TimestampField, cfg.SeverityField, cfg.BodyField = "time", "level", "msg"
-	cfg.ResourceFields = []string{"service"}
+	cfg.Fields.Timestamp, cfg.Fields.Severity, cfg.Fields.Body = "time", "level", "msg"
+	cfg.Fields.Resource = []string{"service"}
 	if tune != nil {
 		tune(cfg)
 	}
@@ -131,13 +131,15 @@ func BenchmarkReceiver_NDJSON(b *testing.B) {
 }
 
 func BenchmarkReceiver_ParquetColumnar(b *testing.B) {
-	benchReceiver(b, writeBenchParquet(b, benchData()), func(c *Config) { c.Columnar = true })
+	benchReceiver(b, writeBenchParquet(b, benchData()), func(c *Config) { c.Formats.Parquet.Columnar = true })
 }
 
 func BenchmarkReceiver_ParquetColumnarOneWorker(b *testing.B) {
-	benchReceiver(b, writeBenchParquet(b, benchData()), func(c *Config) { c.Columnar, c.Workers = true, 1 })
+	benchReceiver(b, writeBenchParquet(b, benchData()), func(c *Config) {
+		c.Formats.Parquet.Columnar, c.Workers = true, 1
+	})
 }
 
 func BenchmarkReceiver_ParquetRecords(b *testing.B) {
-	benchReceiver(b, writeBenchParquet(b, benchData()), func(c *Config) { c.Columnar = false })
+	benchReceiver(b, writeBenchParquet(b, benchData()), func(c *Config) { c.Formats.Parquet.Columnar = false })
 }

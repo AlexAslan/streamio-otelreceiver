@@ -40,16 +40,16 @@ func TestConfig_Validate(t *testing.T) {
 		"defaults with an include": {valid(func(*Config) {}), true},
 		"no include":               {createDefaultConfig(), false},
 		"unknown format":           {valid(func(c *Config) { c.Format = "xml" }), false},
-		"unknown unmapped":         {valid(func(c *Config) { c.Unmapped = "somewhere" }), false},
+		"unknown unmapped":         {valid(func(c *Config) { c.Fields.Unmapped = "somewhere" }), false},
 		"negative batch":           {valid(func(c *Config) { c.BatchSize = -1 }), false},
 		"negative poll":            {valid(func(c *Config) { c.PollInterval = -time.Second }), false},
-		"one column two roles":     {valid(func(c *Config) { c.TimestampField, c.BodyField = "a", "a" }), false},
+		"one column two roles":     {valid(func(c *Config) { c.Fields.Timestamp, c.Fields.Body = "a", "a" }), false},
 		"resource column also a role": {
-			valid(func(c *Config) { c.BodyField = "a"; c.ResourceFields = []string{"a"} }), false,
+			valid(func(c *Config) { c.Fields.Body = "a"; c.Fields.Resource = []string{"a"} }), false,
 		},
-		"empty resource field": {valid(func(c *Config) { c.ResourceFields = []string{" "} }), false},
+		"empty resource field": {valid(func(c *Config) { c.Fields.Resource = []string{" "} }), false},
 		"every role on its own column": {
-			valid(func(c *Config) { c.TimestampField, c.BodyField = "t", "b"; c.SeverityField = "s" }), true,
+			valid(func(c *Config) { c.Fields.Timestamp, c.Fields.Body = "t", "b"; c.Fields.Severity = "s" }), true,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -77,9 +77,9 @@ func TestMapper_MapsEveryRole(t *testing.T) {
 	t.Parallel()
 
 	cfg := createDefaultConfig()
-	cfg.TimestampField, cfg.BodyField, cfg.SeverityField = "ts", "msg", "level"
-	cfg.TraceIDField, cfg.SpanIDField = "trace", "span"
-	cfg.ResourceFields = []string{"service"}
+	cfg.Fields.Timestamp, cfg.Fields.Body, cfg.Fields.Severity = "ts", "msg", "level"
+	cfg.Fields.TraceID, cfg.Fields.SpanID = "trace", "span"
+	cfg.Fields.Resource = []string{"service"}
 	cfg.ResourceAttributes = map[string]string{"env": "test"}
 
 	m := newMapper(cfg, "/data/app.ndjson")
@@ -113,7 +113,7 @@ func TestMapper_UnmappedColumnsCanGoInTheBody(t *testing.T) {
 	t.Parallel()
 
 	cfg := createDefaultConfig()
-	cfg.Unmapped = UnmappedBody
+	cfg.Fields.Unmapped = UnmappedBody
 	b := newMapper(cfg, "").newBatch()
 	b.add(rowOf("a", record.Int64(1, record.SemanticNone), "b", str("x")))
 
@@ -126,7 +126,7 @@ func TestMapper_RowsWithDifferentResourcesAreSeparated(t *testing.T) {
 	t.Parallel()
 
 	cfg := createDefaultConfig()
-	cfg.ResourceFields = []string{"service"}
+	cfg.Fields.Resource = []string{"service"}
 	b := newMapper(cfg, "").newBatch()
 	for _, svc := range []string{"a", "b", "a", "a"} {
 		b.add(rowOf("service", str(svc), "n", record.Int64(1, record.SemanticNone)))
@@ -164,7 +164,7 @@ func TestMapper_Timestamps(t *testing.T) {
 			t.Parallel()
 
 			cfg := createDefaultConfig()
-			cfg.TimestampFormat = tc.format
+			cfg.Fields.TimestampFormat = tc.format
 			got, ok := newMapper(cfg, "").timestamp(tc.value)
 
 			require.True(t, ok)
@@ -216,7 +216,7 @@ func TestReceiver_ReadsNDJSON(t *testing.T) {
 
 	cfg := createDefaultConfig()
 	cfg.Include = []string{filepath.Join(dir, "*.ndjson")}
-	cfg.TimestampField, cfg.SeverityField, cfg.BodyField = "time", "level", "msg"
+	cfg.Fields.Timestamp, cfg.Fields.Severity, cfg.Fields.Body = "time", "level", "msg"
 	cfg.BatchSize = 100
 
 	got := run(t, cfg, 250)
@@ -245,7 +245,7 @@ func TestReceiver_ReadsCSVAndSkipsExcludedFiles(t *testing.T) {
 	cfg := createDefaultConfig()
 	cfg.Include = []string{filepath.Join(dir, "*.csv")}
 	cfg.Exclude = []string{filepath.Join(dir, "skip.csv")}
-	cfg.TimestampField, cfg.SeverityField, cfg.BodyField = "ts", "level", "msg"
+	cfg.Fields.Timestamp, cfg.Fields.Severity, cfg.Fields.Body = "ts", "level", "msg"
 
 	got := run(t, cfg, 2)
 
@@ -290,8 +290,8 @@ func TestReceiver_ReadsParquetIntoResourcesPerService(t *testing.T) {
 
 	cfg := createDefaultConfig()
 	cfg.Include = []string{path}
-	cfg.TimestampField, cfg.SeverityField, cfg.BodyField = "time", "level", "msg"
-	cfg.ResourceFields = []string{"service"}
+	cfg.Fields.Timestamp, cfg.Fields.Severity, cfg.Fields.Body = "time", "level", "msg"
+	cfg.Fields.Resource = []string{"service"}
 
 	got := run(t, cfg, 500)
 
@@ -314,7 +314,7 @@ func TestReceiver_PollingPicksUpANewFileOnce(t *testing.T) {
 
 	cfg := createDefaultConfig()
 	cfg.Include = []string{filepath.Join(dir, "*.ndjson")}
-	cfg.BodyField = "msg"
+	cfg.Fields.Body = "msg"
 	cfg.PollInterval = 20 * time.Millisecond
 
 	sink := new(consumertest.LogsSink)

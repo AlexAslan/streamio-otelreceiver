@@ -177,7 +177,7 @@ func (r *fileReceiver) readFile(ctx context.Context, path string) error {
 	opts := []streamio.Option{
 		streamio.WithParallelWorkers(r.workers()),
 		streamio.WithBatchSize(r.cfg.BatchSize),
-		streamio.WithCSVHasHeader(r.cfg.CSVHasHeader),
+		streamio.WithCSVHasHeader(r.cfg.Formats.CSV.HasHeader),
 	}
 	if f, ok := formatFor(r.cfg.Format); ok {
 		opts = append(opts, streamio.WithInputFormat(f))
@@ -211,7 +211,7 @@ func (r *fileReceiver) readFile(ctx context.Context, path string) error {
 		rowsMu.Unlock()
 		return nil
 	}
-	if r.cfg.Columnar {
+	if r.columnar(path) {
 		err := streamio.ConsumeColumns(ctx, path, func() (streamio.ColumnConsumer, error) {
 			return &batchConsumer{deliver: deliverStrings}, nil
 		}, opts...)
@@ -235,6 +235,18 @@ func (r *fileReceiver) readFile(ctx context.Context, path string) error {
 		zap.String("path", path), zap.Int64("records", rows), zap.Int64("rows_skipped", skipped),
 		zap.Duration("took", time.Since(start)), zap.Int64("rows_filtered", result.Stats.RowsSkipped))
 	return nil
+}
+
+// columnar reports whether path's format is configured to be read column by column.
+func (r *fileReceiver) columnar(path string) bool {
+	format := streamio.DetectInputFormat(path)
+	if f, ok := formatFor(r.cfg.Format); ok {
+		format = f
+	}
+	if format == streamio.FormatParquet {
+		return r.cfg.Formats.Parquet.Columnar
+	}
+	return format == streamio.FormatArrow && r.cfg.Formats.Arrow.Columnar
 }
 
 func (r *fileReceiver) workers() int {
