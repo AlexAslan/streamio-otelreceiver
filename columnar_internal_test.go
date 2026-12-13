@@ -13,10 +13,11 @@ import (
 	"github.com/AlexAslan/streamio/record"
 	parquetgo "github.com/parquet-go/parquet-go"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+
+	"github.com/AlexAslan/streamio-otelreceiver/internal/metadata"
 )
 
 //nolint:govet // The field order is the file's column order.
@@ -116,7 +117,7 @@ func TestColumnarFollowsTheContentsNotTheName(t *testing.T) {
 	require.NoError(t, w.Close())
 	require.NoError(t, f.Close())
 
-	settings := receivertest.NewNopSettings(component.MustNewType(typeStr))
+	settings := receivertest.NewNopSettings(metadata.Type)
 	r := newReceiver(createDefaultConfig(), settings, consumertest.NewNop())
 	require.True(t, r.columnar(path), "a Parquet file is columnar whatever it is called")
 

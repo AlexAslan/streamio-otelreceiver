@@ -10,11 +10,12 @@ import (
 
 	parquetgo "github.com/parquet-go/parquet-go"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+
+	"github.com/AlexAslan/streamio-otelreceiver/internal/metadata"
 )
 
 // realFileEnv names a Parquet file in the OpenTelemetry logs layout (ClickHouse's TextBench is one),
@@ -74,7 +75,7 @@ func BenchmarkReceiver_RealFile(b *testing.B) {
 		})
 		require.NoError(b, nextErr)
 
-		settings := receivertest.NewNopSettings(component.MustNewType(typeStr))
+		settings := receivertest.NewNopSettings(metadata.Type)
 		r, createErr := NewFactory().CreateLogs(context.Background(), settings, cfg, next)
 		require.NoError(b, createErr)
 		require.NoError(b, r.Start(context.Background(), componenttest.NewNopHost()))

@@ -7,11 +7,13 @@ flowchart TB
     subgraph collector["OpenTelemetry Collector"]
         direction TB
         subgraph pkg["package streamiofilereceiver"]
-            factory["factory.go<br/>NewFactory, type streamiofile"]
+            factory["factory.go<br/>NewFactory"]
             config["config.go<br/>Config, Validate, defaults"]
             recv["receiver.go<br/>Start / Shutdown<br/>scan, matches, readFile"]
-            bc["receiver.go<br/>batchConsumer<br/>(column batches to records)"]
-            conv["convert.go<br/>mapper, batch<br/>row to plog.LogRecord"]
+        end
+        subgraph lm["internal/logmap"]
+            bc["columns.go<br/>ColumnConsumer<br/>(column batches to records)"]
+            conv["mapper.go, batch.go<br/>row to plog.LogRecord"]
         end
         next["consumer.Logs<br/>(next component)"]
     end
@@ -37,8 +39,20 @@ flowchart TB
 |---|---|
 | `factory.go` | Registers the receiver as `streamiofile`, logs only, development stability. |
 | `config.go` | The `Config` type, its defaults and `Validate`. No file is touched while validating. |
-| `receiver.go` | Lifecycle (`Start`, `Shutdown`), finding files, remembering what was read, choosing how to read a file, and rebuilding records from column batches. |
-| `convert.go` | The mapping from one row to one log record, grouping records under resources. |
+| `receiver.go` | Lifecycle (`Start`, `Shutdown`), finding files, remembering what was read and choosing how to read a file. |
+| `internal/metadata` | The component's type and stability. |
+| `internal/logmap` | Everything between a row and a `plog.Logs`; it knows nothing of files or the collector's lifecycle. |
+| `testdata/` | Configurations the config test loads. |
+
+Inside `internal/logmap`:
+
+| File | Responsibility |
+|---|---|
+| `mapper.go` | `Mapper`: which column fills which part of a log record. |
+| `batch.go` | `Batch`: one `plog.Logs` out of rows, grouping records under resources. |
+| `columns.go` | `ColumnConsumer`: rebuilds records from column batches, with the strings of each column built once per batch. |
+| `delivery.go` | `Delivery`: hands each batch of logs to the next component and counts rows. |
+| `timestamp.go`, `value.go` | Reading timestamps, severities and ids, and copying a value into a log attribute or body. |
 
 ## Lifecycle of the receiver
 

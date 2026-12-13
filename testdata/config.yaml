@@ -1,0 +1,28 @@
+streamiofile:
+  include: [/data/*.parquet]
+
+streamiofile/full:
+  include: [/data/*.csv, /data/*.csv.gz]
+  exclude: ["/data/skip-*"]
+  format: csv
+  poll_interval: 30s
+  workers: 4
+  batch_size: 500
+  max_row_errors: 10
+  resource_attributes:
+    deployment.environment: test
+  fields:
+    timestamp: time
+    timestamp_format: unix_ms
+    body: message
+    severity: level
+    trace_id: trace
+    span_id: span
+    resource: [service]
+  formats:
+    csv:
+      has_header: false
+    parquet:
+      columnar: false
+    arrow:
+      columnar: false
