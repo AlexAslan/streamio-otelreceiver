@@ -2,6 +2,7 @@
 package logmap
 
 import (
+	"strings"
 	"time"
 
 	"github.com/AlexAslan/streamio/record"
@@ -41,13 +42,16 @@ type Fields struct {
 type Options struct {
 	// ResourceAttributes are added to every resource as given.
 	ResourceAttributes map[string]string
-	Fields             Fields
+	// Columns, when set, lists the only columns that become attributes, plus those with a role.
+	Columns []string
+	Fields  Fields
 }
 
 // Mapper turns rows into log records following its Options.
 type Mapper struct {
 	attrs    map[string]string
 	resource map[string]struct{}
+	columns  []string
 	now      func() time.Time
 	file     string
 	fields   Fields
@@ -60,7 +64,7 @@ type Mapper struct {
 func NewMapper(opts Options, file string) *Mapper {
 	f := opts.Fields
 	m := &Mapper{
-		attrs: opts.ResourceAttributes, fields: f, file: file, now: time.Now,
+		attrs: opts.ResourceAttributes, columns: opts.Columns, fields: f, file: file, now: time.Now,
 		resource: make(map[string]struct{}, len(f.Resource)),
 	}
 	for _, name := range f.Resource {
@@ -73,6 +77,20 @@ func NewMapper(opts Options, file string) *Mapper {
 	}
 	m.roles += len(m.resource)
 	return m
+}
+
+// selected says whether a column may become an attribute: any when Columns is not set, else those it
+// names, or whose entries it names ("attributes.region" selects "attributes").
+func (m *Mapper) selected(name string) bool {
+	if len(m.columns) == 0 {
+		return true
+	}
+	for _, c := range m.columns {
+		if c == name || strings.HasPrefix(c, name+".") || strings.HasPrefix(name, c+".") {
+			return true
+		}
+	}
+	return false
 }
 
 // HasRole says whether a column of this name fills a role, so it cannot be added as an attribute.
@@ -111,7 +129,7 @@ func (m *Mapper) applyField(lr plog.LogRecord, rest pcommon.Map, f record.Field,
 			lr.SetSpanID(pcommon.SpanID(raw))
 		}
 	default:
-		if _, isResource := m.resource[f.Name]; !isResource {
+		if _, isResource := m.resource[f.Name]; !isResource && m.selected(f.Name) {
 			setValue(rest.PutEmpty(f.Name), f.Value, str)
 		}
 	}

@@ -3,7 +3,7 @@ module github.com/AlexAslan/streamio-otelreceiver
 go 1.27
 
 require (
-	github.com/AlexAslan/streamio v0.0.13
+	github.com/AlexAslan/streamio v0.0.14
 	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/parquet-go/parquet-go v0.33.1
 	github.com/stretchr/testify v1.12.1

@@ -5,6 +5,7 @@ streamiofile/full:
   include: [/data/*.csv, /data/*.csv.gz]
   exclude: ["/data/skip-*"]
   format: csv
+  columns: [time, message, level, trace, span, service, extra]
   poll_interval: 30s
   workers: 4
   batch_size: 500

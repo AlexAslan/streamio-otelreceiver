@@ -180,6 +180,9 @@ func (r *fileReceiver) readFile(ctx context.Context, path string) error {
 		streamio.WithBatchSize(r.cfg.BatchSize),
 		streamio.WithCSVHasHeader(r.cfg.Formats.CSV.HasHeader),
 	}
+	if cols := r.cfg.readColumns(); cols != nil {
+		opts = append(opts, streamio.WithColumns(cols...))
+	}
 	if f, ok := formatFor(r.cfg.Format); ok {
 		opts = append(opts, streamio.WithInputFormat(f))
 	}

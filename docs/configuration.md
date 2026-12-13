@@ -52,6 +52,7 @@ A column can fill only one role. `fields.body` cannot be set together with `fiel
 | Key | Default | Meaning |
 |---|---|---|
 | `workers` | `0` | Decode workers per file. `0` means one per CPU. |
+| `columns` | all | The only columns to read, plus every column `fields` names. Parquet and Arrow never read the others; NDJSON, CSV and TSV read everything and drop the rest. A name also selects a map column's entries (`attributes.region` selects `attributes`). |
 | `batch_size` | `250` | Rows per `plog.Logs` passed down the pipeline. |
 | `max_row_errors` | `0` | Unreadable rows to skip per file. `0` fails the file on the first one. Applies to the record path. |
 | `resource_attributes` | none | Attributes added to every resource as given. |
@@ -65,7 +66,7 @@ A column can fill only one role. `fields.body` cannot be set together with `fiel
 - an `unmapped` that is not `attributes` or `body`;
 - a negative `workers`, `batch_size`, `max_row_errors` or `poll_interval`;
 - one column named for two roles, or a resource column that is also a role;
-- an empty name in `fields.resource`;
+- an empty name in `fields.resource` or `columns`;
 - `fields.body` together with `fields.unmapped: body`.
 
 ## Examples
