@@ -27,6 +27,9 @@ build: ## Check that the receiver compiles.
 test: ## Run unit tests.
 	go test -v `go list $(PKG)` -race -covermode=atomic -count=1 -shuffle=on -timeout $(DEFAULT_TESTS_TIMEOUT)
 
+test-integration: ## Run a real collector over files in every format (build tag: integration).
+	go test -race -count=1 -tags=integration -timeout $(DEFAULT_TESTS_TIMEOUT) ./e2e/...
+
 deps-setup-lint: ## Install golangci-lint. Used standalone by CI.
 	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/main/install.sh | \
 		sh -s -- -b $(GOPATH_BIN) $(GOLANGCI_LINT_VERSION)
