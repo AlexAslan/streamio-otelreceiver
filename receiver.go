@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/AlexAslan/streamio"
@@ -190,50 +191,60 @@ func (r *fileReceiver) readFile(ctx context.Context, path string) error {
 		}))
 	}
 
-	var rows int64
-	var rowsMu sync.Mutex
-	deliverStrings := func(recs []record.Record, strs [][]string) error {
-		b := m.newBatch()
-		for i, rec := range recs {
-			if strs != nil {
-				b.strs = strs[i]
-			}
-			b.add(rec)
-		}
-		if b.count == 0 {
-			return nil
-		}
-		if consumeErr := r.next.ConsumeLogs(ctx, b.logs); consumeErr != nil {
-			return consumeErr
-		}
-		rowsMu.Lock()
-		rows += int64(b.count)
-		rowsMu.Unlock()
-		return nil
-	}
+	d := &deliverer{ctx: ctx, next: r.next, mapper: m}
 	if r.columnar(path) {
 		err := streamio.ConsumeColumns(ctx, path, func() (streamio.ColumnConsumer, error) {
-			return &batchConsumer{deliver: deliverStrings}, nil
+			return &batchConsumer{deliver: d.deliver, mapper: m}, nil
 		}, opts...)
 		if !errors.Is(err, streamio.ErrNotColumnar) {
 			if err != nil && !errors.Is(err, context.Canceled) {
 				return err
 			}
-			r.logger.Info("read file", zap.String("path", path), zap.Int64("records", rows),
+			r.logger.Info("read file", zap.String("path", path), zap.Int64("records", d.rows.Load()),
 				zap.Duration("took", time.Since(start)))
 			return nil
 		}
 	}
 	result, err := streamio.ConsumeFile(ctx, path, func() (streamio.RecordConsumer, error) {
-		return consumerFunc(func(recs []record.Record) error { return deliverStrings(recs, nil) }), nil
+		return consumerFunc(func(recs []record.Record) error { return d.deliver(recs, nil, nil) }), nil
 	}, opts...)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
 
 	r.logger.Info("read file",
-		zap.String("path", path), zap.Int64("records", rows), zap.Int64("rows_skipped", skipped),
+		zap.String("path", path), zap.Int64("records", d.rows.Load()), zap.Int64("rows_skipped", skipped),
 		zap.Duration("took", time.Since(start)), zap.Int64("rows_filtered", result.Stats.RowsSkipped))
+	return nil
+}
+
+// deliverer turns batches of rows into log records and passes them to the next component.
+type deliverer struct {
+	ctx    context.Context //nolint:containedctx // A read is bound to the context it was started with.
+	next   consumer.Logs
+	mapper *mapper
+	rows   atomic.Int64
+}
+
+// deliver maps recs, and the map columns that go with them, to one batch of logs.
+func (d *deliverer) deliver(recs []record.Record, strs [][]string, maps []mapColumn) error {
+	b := d.mapper.newBatch()
+	for i, rec := range recs {
+		if strs != nil {
+			b.strs = strs[i]
+		}
+		rest := b.addWithMaps(rec, len(maps))
+		for k := range maps {
+			b.putMap(rest, &maps[k], i)
+		}
+	}
+	if b.count == 0 {
+		return nil
+	}
+	if err := d.next.ConsumeLogs(d.ctx, b.logs); err != nil {
+		return err
+	}
+	d.rows.Add(int64(b.count))
 	return nil
 }
 
@@ -280,12 +291,23 @@ type consumerFunc func([]record.Record) error
 
 func (f consumerFunc) Consume(recs []record.Record) error { return f(recs) }
 
-// batchConsumer rebuilds each row of a column batch as a record and delivers them together.
+// batchConsumer rebuilds each row of a column batch as a record and delivers them together. Map
+// columns are not rebuilt: they are handed on as columns, and their entries go straight into the
+// log records.
 type batchConsumer struct {
-	deliver func(recs []record.Record, strs [][]string) error
+	deliver func(recs []record.Record, strs [][]string, maps []mapColumn) error
+	mapper  *mapper
 	dicts   map[int]dictStrings
 	recs    []record.Record
 	strs    [][]string
+	maps    []mapColumn
+	scratch record.Record
+}
+
+// mapColumn is a map column of the batch, with a Go string for each of its dictionary entries.
+type mapColumn struct {
+	col          *record.Column
+	keys, values []string
 }
 
 // dictStrings is the Go string for every entry of one dictionary.
@@ -293,6 +315,14 @@ type dictStrings struct {
 	strs []string
 	id   uint64
 }
+
+// Which of a column's dictionaries a cached set of strings is for.
+const (
+	dictOfColumn = iota
+	dictOfKeys
+	dictOfValues
+	dictKinds
+)
 
 func (c *batchConsumer) ConsumeBatch(batch record.Batch) error {
 	if cap(c.recs) < batch.Rows {
@@ -303,31 +333,62 @@ func (c *batchConsumer) ConsumeBatch(batch record.Batch) error {
 	for i := range c.recs {
 		c.recs[i], c.strs[i] = c.recs[i][:0], c.strs[i][:0]
 	}
+	c.maps = c.maps[:0]
 
 	for ci := range batch.Columns {
 		col := &batch.Columns[ci]
-		var shared []string
-		if col.Dictionary() {
-			shared = c.dictionary(ci, col)
-		}
-		for i := range c.recs {
-			if col.IsNull(i) {
-				continue
-			}
-			c.recs[i] = c.recs[i].Append(col.Name, col.Value(i))
-			s := ""
-			if shared != nil {
-				s = shared[col.Indexes[i]]
-			}
-			c.strs[i] = append(c.strs[i], s)
+		switch {
+		case col.Kind == record.KindMap && !c.mapper.hasRole(col.Name):
+			c.maps = append(c.maps, mapColumn{
+				col: col, keys: c.shared(ci, dictOfKeys, col.Keys), values: c.shared(ci, dictOfValues, col.Values),
+			})
+		case col.Kind == record.KindMap:
+			c.appendMapValues(col)
+		default:
+			c.appendScalars(ci, col)
 		}
 	}
-	return c.deliver(c.recs, c.strs)
+	return c.deliver(c.recs, c.strs, c.maps)
 }
 
-// dictionary returns the strings for col's dictionary, built once for as long as its ID is unchanged.
-func (c *batchConsumer) dictionary(ci int, col *record.Column) []string {
-	if cached, ok := c.dicts[ci]; ok && cached.id == col.DictID {
+// appendScalars adds a flat column to every row's record.
+func (c *batchConsumer) appendScalars(ci int, col *record.Column) {
+	shared := c.shared(ci, dictOfColumn, col)
+	for i := range c.recs {
+		if col.IsNull(i) {
+			continue
+		}
+		c.recs[i] = c.recs[i].Append(col.Name, col.Value(i))
+		s := ""
+		if shared != nil {
+			s = shared[col.Indexes[i]]
+		}
+		c.strs[i] = append(c.strs[i], s)
+	}
+}
+
+// appendMapValues adds a map that fills a role to every row's record, as a value built for the row.
+func (c *batchConsumer) appendMapValues(col *record.Column) {
+	for i := range c.recs {
+		var value record.Value
+		value, c.scratch = col.MapValue(i, c.scratch)
+		if len(value.Map) == 0 {
+			continue
+		}
+		// The record holds the entries until it is delivered, so they cannot be the shared scratch.
+		c.recs[i] = c.recs[i].Append(col.Name, record.Map(append(record.Record(nil), value.Map...)))
+		c.strs[i] = append(c.strs[i], "")
+	}
+}
+
+// shared returns the strings for col's dictionary, or nil if col is not dictionary-encoded. They
+// are built once for as long as the dictionary's ID is unchanged.
+func (c *batchConsumer) shared(ci, kind int, col *record.Column) []string {
+	if !col.Dictionary() {
+		return nil
+	}
+	slot := ci*dictKinds + kind
+	if cached, ok := c.dicts[slot]; ok && cached.id == col.DictID {
 		return cached.strs
 	}
 	n := len(col.DictOffsets) - 1
@@ -338,6 +399,6 @@ func (c *batchConsumer) dictionary(ci int, col *record.Column) []string {
 	if c.dicts == nil {
 		c.dicts = map[int]dictStrings{}
 	}
-	c.dicts[ci] = dictStrings{id: col.DictID, strs: strs}
+	c.dicts[slot] = dictStrings{id: col.DictID, strs: strs}
 	return strs
 }

@@ -69,27 +69,26 @@ RSS includes the process that wrote the file, so it overstates the gap.
 of [ClickHouse TextBench](https://github.com/ClickHouse/TextBench) `part_000`: 16 columns, three of them
 attribute maps (`ResourceAttributes`, `ScopeAttributes`, `LogAttributes`) with dozens of entries a row.
 
-Nested columns mean the receiver reads this file on the **record path**, not the column path.
+String maps are read on the column path (streamio v0.0.12 and later). Before that, nested columns sent
+the whole file down the record path:
 
-| Workers | Rows | rows/s | Peak RSS |
-|---:|---:|---:|---:|
-| 16 (default) | 284 M | 3.03 M | 16.2 GB |
-| 2 | 39 M | 0.66 M | 2.9 GB |
-| 4 | 39 M | 1.24 M | 4.3 GB |
-| 8 | 39 M | 2.22 M | 6.0 GB |
-| 16 | 39 M | 3.09 M | 8.7 GB |
+| 284 M rows, 16 workers | Record path | Column path |
+|---|---:|---:|
+| rows/s | 3.03 M | **4.64 M** |
+| peak RSS | 16.2 GB | **3.2 GB** |
+| bytes allocated | 849 GB | 683 GB |
+| allocations | 17.6 G | 12.8 G |
 
-- Throughput scales almost linearly with workers, and so does memory: each worker holds a whole
-  row group (614,400 rows) of decoded columns, which is over half a gigabyte here.
-- Memory also grew with the length of the run (8.7 GB over 39 M rows, 16.2 GB over 284 M), which has
-  not been explained. It may be heap fragmentation under 850 GB of allocation churn, or something
-  retained; it needs a heap profile taken at the peak.
-- About 4 KB and 60 allocations per row, nearly all of them `pdata` attribute objects.
-- Sizing nested maps and lists up front (before: grown one entry at a time) made this file 10% faster
-  and cut bytes allocated by a quarter.
+| 39 M rows | Record path | Column path |
+|---|---:|---:|
+| 4 workers: rows/s, RSS | 1.24 M, 4.3 GB | **1.92 M, 0.7 GB** |
+| 16 workers: rows/s, RSS | 3.09 M, 8.7 GB | **4.70 M, 2.8 GB** |
 
-The record path's memory is the weak point. The column path reads a bounded amount per worker, so
-extending it to maps would fix this and not only speed things up.
+- The record path holds a whole row group per worker, so its memory grew with workers (and, for an
+  unexplained reason, with the length of the run). The column path holds one batch and a page per
+  column, and its memory stayed flat from 39 M rows to 284 M.
+- About 45 allocations and 2.4 KB per row remain, nearly all of them `pdata` attribute objects.
+- Sizing nested maps and lists up front, and reading maps as columns, are the two changes behind this.
 
 ## What did not help
 

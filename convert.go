@@ -93,6 +93,12 @@ func (m *mapper) newBatch() *batch {
 
 // add maps one row to a log record.
 func (b *batch) add(rec record.Record) {
+	b.addWithMaps(rec, 0)
+}
+
+// addWithMaps maps one row to a log record, leaving room in its attributes for extra more entries, and
+// returns where the columns with no role go so the caller can add to them.
+func (b *batch) addWithMaps(rec record.Record, extra int) pcommon.Map {
 	m := b.m
 	b.keyBuf = b.keyBuf[:0]
 	if len(m.resource) > 0 {
@@ -116,7 +122,7 @@ func (b *batch) add(rec record.Record) {
 		rest = lr.Attributes()
 	}
 	// Sized up front: growing the map one entry at a time reallocates it for every few columns.
-	rest.EnsureCapacity(max(len(rec)-m.roles, 0))
+	rest.EnsureCapacity(max(len(rec)-m.roles, 0) + extra)
 
 	for i, f := range rec {
 		if !f.Value.IsNull() {
@@ -127,6 +133,47 @@ func (b *batch) add(rec record.Record) {
 			m.applyField(lr, rest, f, str)
 		}
 	}
+	return rest
+}
+
+// putMap adds row i of a map column as an attribute, a map of its entries. A row with no entries gets
+// none, and an entry with no value is left out.
+func (b *batch) putMap(rest pcommon.Map, mc *mapColumn, i int) {
+	col := mc.col
+	if col.IsNull(i) {
+		return
+	}
+	lo, hi := col.Entries(i)
+	if lo == hi {
+		return
+	}
+	entries := rest.PutEmpty(col.Name).SetEmptyMap()
+	entries.EnsureCapacity(hi - lo)
+	for e := lo; e < hi; e++ {
+		if col.Values.IsNull(e) {
+			continue
+		}
+		entries.PutStr(textAt(col.Keys, mc.keys, e), textAt(col.Values, mc.values, e))
+	}
+}
+
+// textAt returns row e of a string column as a Go string, from the shared strings of its dictionary
+// if it has one.
+func textAt(col *record.Column, shared []string, e int) string {
+	if shared != nil {
+		return shared[col.Indexes[e]]
+	}
+	return string(col.Data[col.Offsets[e]:col.Offsets[e+1]])
+}
+
+// hasRole says whether a column of this name fills a role, so it cannot be added as an attribute.
+func (m *mapper) hasRole(name string) bool {
+	f := m.cfg.Fields
+	if _, resource := m.resource[name]; resource {
+		return true
+	}
+	return name != "" && (name == f.Timestamp || name == f.Body || name == f.Severity ||
+		name == f.TraceID || name == f.SpanID)
 }
 
 // applyField puts one column's value where the configuration says it belongs.
