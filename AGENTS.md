@@ -15,7 +15,8 @@ for the configuration and the mapping rules.
 - `receiver.go` — file discovery, polling and reading one file.
 - `internal/logmap` — the row to log-record mapping: `Mapper`, `Batch`, the column consumer and
   delivery to the next component.
-- `internal/metadata` — the component's type and stability.
+- `metadata.yaml`, `internal/metadata`, `generated_*_test.go` — the component's metadata and what
+  `mdatagen` generates from it (see `CONTRIBUTING.md`); do not edit the generated files.
 - `testdata/` — configurations for the config test.
 - `builder-config.yaml`, `collector.example.yaml` — an `ocb` manifest and a sample configuration.
 
