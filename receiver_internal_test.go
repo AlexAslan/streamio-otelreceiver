@@ -49,6 +49,7 @@ func TestConfig_Validate(t *testing.T) {
 		"resource column also a role": {
 			valid(func(c *Config) { c.Fields.Body = "a"; c.Fields.Resource = []string{"a"} }), false,
 		},
+		"empty column":         {valid(func(c *Config) { c.Columns = []string{"a", " "} }), false},
 		"empty resource field": {valid(func(c *Config) { c.Fields.Resource = []string{" "} }), false},
 		"every role on its own column": {
 			valid(func(c *Config) { c.Fields.Timestamp, c.Fields.Body = "t", "b"; c.Fields.Severity = "s" }), true,

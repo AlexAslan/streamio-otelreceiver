@@ -33,6 +33,7 @@ var (
 	errNegative      = errors.New("must not be negative")
 	errBodyAndRole   = errors.New("a column can fill only one role")
 	errBodyUnmapped  = errors.New("fields.body cannot be set when fields.unmapped is body, which fills the body itself")
+	errEmptyColumn   = errors.New("columns must not contain an empty name")
 	errEmptyResource = errors.New("fields.resource must not contain an empty name")
 )
 
@@ -43,6 +44,10 @@ type Config struct {
 	// Format is auto (the default, detected from the file's contents), ndjson, parquet, arrow, csv
 	// or tsv.
 	Format string `mapstructure:"format"`
+	// Columns, when set, lists the only columns to read. Parquet and Arrow never read the others, which
+	// is faster; other formats read everything and drop the rest. The columns named in Fields are
+	// always read. A name also selects a map column's entries ("attributes.region" selects "attributes").
+	Columns []string `mapstructure:"columns"`
 	// Fields says which columns fill which part of a log record.
 	Fields FieldsConfig `mapstructure:"fields"`
 	// Include lists the files to read, as paths or globs.
@@ -132,14 +137,11 @@ func (c *Config) Validate() error {
 	if c.Fields.Unmapped == UnmappedBody && c.Fields.Body != "" {
 		return errBodyUnmapped
 	}
-	counts := map[string]int{"workers": c.Workers, "batch_size": c.BatchSize, "max_row_errors": c.MaxRowErrors}
-	for name, v := range counts {
-		if v < 0 {
-			return fmt.Errorf("%s %w", name, errNegative)
-		}
+	if hasBlank(c.Columns) {
+		return errEmptyColumn
 	}
-	if c.PollInterval < 0 {
-		return fmt.Errorf("poll_interval %w", errNegative)
+	if err := c.validateCounts(); err != nil {
+		return err
 	}
 
 	roles := map[string]struct{}{}
@@ -164,7 +166,44 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// validateCounts rejects a negative number of workers, rows or errors, or a negative interval.
+func (c *Config) validateCounts() error {
+	counts := map[string]int{"workers": c.Workers, "batch_size": c.BatchSize, "max_row_errors": c.MaxRowErrors}
+	for name, v := range counts {
+		if v < 0 {
+			return fmt.Errorf("%s %w", name, errNegative)
+		}
+	}
+	if c.PollInterval < 0 {
+		return fmt.Errorf("poll_interval %w", errNegative)
+	}
+	return nil
+}
+
+// hasBlank says whether any of names is empty or only spaces.
+func hasBlank(names []string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return strings.TrimSpace(name) == "" })
+}
+
+// readColumns is the columns to read when Columns is set: those, and every column a role needs.
+// It is nil when every column is read.
+func (c *Config) readColumns() []string {
+	if len(c.Columns) == 0 {
+		return nil
+	}
+	f := c.Fields
+	cols := slices.Clone(c.Columns)
+	for _, name := range append([]string{f.Timestamp, f.Body, f.Severity, f.TraceID, f.SpanID}, f.Resource...) {
+		if name != "" && !slices.Contains(cols, name) {
+			cols = append(cols, name)
+		}
+	}
+	return cols
+}
+
 // mapping is the part of the configuration that decides how a row becomes a log record.
 func (c *Config) mapping() logmap.Options {
-	return logmap.Options{ResourceAttributes: c.ResourceAttributes, Fields: logmap.Fields(c.Fields)}
+	return logmap.Options{
+		ResourceAttributes: c.ResourceAttributes, Fields: logmap.Fields(c.Fields), Columns: c.readColumns(),
+	}
 }

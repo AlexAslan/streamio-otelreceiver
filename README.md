@@ -34,6 +34,7 @@ receivers:
       resource: [service]     # columns that go on the resource
       unmapped: attributes    # where the other columns go: attributes | body
     resource_attributes: { env: prod }  # added to every resource
+    columns: []               # read only these columns (plus those fields names); empty reads all
     poll_interval: 0s         # 0 reads what matches once; above 0 rescans for new or changed files
     workers: 0                # decode workers per file; 0 = one per CPU
     batch_size: 250           # rows per batch passed down the pipeline

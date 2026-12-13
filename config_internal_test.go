@@ -48,6 +48,7 @@ func TestLoadConfig(t *testing.T) {
 				Timestamp: "time", TimestampFormat: TimestampUnixMS, Body: "message", Severity: "level",
 				TraceID: "trace", SpanID: "span", Unmapped: UnmappedAttributes, Resource: []string{"service"},
 			},
+			Columns:      []string{"time", "message", "level", "trace", "span", "service", "extra"},
 			Include:      []string{"/data/*.csv", "/data/*.csv.gz"},
 			Exclude:      []string{"/data/skip-*"},
 			PollInterval: 30 * time.Second,

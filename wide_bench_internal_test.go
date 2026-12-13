@@ -127,3 +127,15 @@ func BenchmarkReceiver_WideAllColumns(b *testing.B) { benchWide(b, false) }
 // BenchmarkReceiver_WideEightColumns reads a file holding only 8 of those columns, which is as
 // fast as skipping the other 92 could be.
 func BenchmarkReceiver_WideEightColumns(b *testing.B) { benchWide(b, true) }
+
+// BenchmarkReceiver_WideProjected reads the 100-column file with columns naming only the 8 the narrow
+// file holds, so the other 92 are never read.
+func BenchmarkReceiver_WideProjected(b *testing.B) {
+	all, few := wideColumns()
+	path := writeColumns(b, all, "wide.parquet")
+	names := make([]string, len(few))
+	for i, c := range few {
+		names[i] = c.name
+	}
+	benchReceiver(b, path, func(c *Config) { c.Columns = names })
+}

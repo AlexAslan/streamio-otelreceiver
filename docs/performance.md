@@ -37,13 +37,10 @@ to streamio, and much of the rest is garbage collection of the batches.
 
 Ideas not done, because they need more than a change here:
 
-- **Column projection.** Reading only the columns a pipeline uses would skip decoding the rest, which
-  matters on wide files; see the measurement below. streamio does not expose projection for
-  `ConsumeColumns` yet.
 - **`GOMEMLIMIT`.** Tuning the collector's memory limit changes how often the collector's GC runs;
   that is a deployment setting.
 
-### What column projection could save
+### What column projection saves
 
 `BenchmarkReceiver_WideAllColumns` reads a 100-column Parquet file (36 integer, 24 float, 24\
 dictionary-string, 12 boolean columns and four more for the time, level, message and service).
@@ -58,9 +55,13 @@ skipping the other 92 could save. 200,000 rows, mean of 3 runs, each in its own 
 | file size | 100.7 MB | 9.0 MB | 11.2x |
 | peak RSS | about 740 MB | about 115 MB | about 6x |
 
-The ratios follow the column count (12.5x here), so cost per column is roughly constant. Real
-projection would land a little under this, since the footer of the wide file is still read. Peak
-RSS includes the process that wrote the file, so it overstates the gap.
+The ratios follow the column count (12.5x here), so cost per column is roughly constant. Peak RSS includes the
+process that wrote the file, so it overstates the gap.
+
+The `columns` setting does this on the wide file: `BenchmarkReceiver_WideProjected` reads the 100-column
+file with `columns` naming those 8, and takes 29.8 ms against 282 ms for all columns (9.5x, about
+6.7M rows/s) and 99 MB allocated against 1,243 MB. The narrow file takes 19.9 ms, the rest being the
+footer and the wide file's page indexes.
 
 ## A real log export
 
