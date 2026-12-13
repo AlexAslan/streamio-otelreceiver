@@ -96,6 +96,12 @@ A container image for linux/amd64 and linux/arm64 is published with each release
 docker run --rm -v "$PWD/collector.yaml:/etc/otelcol/config.yaml:ro" ghcr.io/alexaslan/streamio-otelreceiver:latest
 ```
 
+The image has a build provenance attestation too:
+
+```sh
+gh attestation verify oci://ghcr.io/alexaslan/streamio-otelreceiver:latest --repo AlexAslan/streamio-otelreceiver
+```
+
 To build your own, add the receiver to your manifest, or build the one in this repo:
 
 ```sh
