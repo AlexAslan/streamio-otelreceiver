@@ -18,6 +18,8 @@ for the configuration and the mapping rules.
 - `metadata.yaml`, `internal/metadata`, `generated_*_test.go` — the component's metadata and what
   `mdatagen` generates from it (see `CONTRIBUTING.md`); do not edit the generated files.
 - `testdata/` — configurations for the config test.
+- `bench/`, `e2e/` — separate modules: a throughput comparison with the contrib receivers, and a real
+  collector (receiver, `batch`, `file` exporter) run over files on disk (`make test-e2e`).
 - `builder-config.yaml`, `collector.example.yaml` — an `ocb` manifest and a sample configuration.
 
 ## Build / test / lint
@@ -28,6 +30,7 @@ make test        # go test -race -covermode=atomic -shuffle=on ./...
 make lint        # golangci-lint run
 make lint-fix    # golangci-lint run --fix
 make fmt         # golangci-lint fmt (goimports + gofumpt)
+make test-e2e    # a real collector over files; a separate module
 make licenses-check
 ```
 

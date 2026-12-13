@@ -153,7 +153,7 @@ linters:
     rules:
       - linters:
           - gomoddirectives
-        path: bench/go\.mod # The benchmark module builds against this checkout.
+        path: (bench|e2e)/go\.mod # These modules build against this checkout.
       - linters:
           - godot
         source: (noinspection|TODO)
