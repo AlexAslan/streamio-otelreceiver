@@ -75,3 +75,22 @@ jobs:
 
       - name: Run govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+
+  collector:
+    name: build a collector with ocb
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # Catches a manifest or a receiver that no longer builds into a collector.
+      - name: Build
+        run: |
+          go install go.opentelemetry.io/collector/cmd/builder@v0.167.0
+          builder --config builder-config.yaml
+          ./dist/otelcol-streamio components | grep -A1 'name: streamiofile'

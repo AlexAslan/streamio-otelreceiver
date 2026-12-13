@@ -84,16 +84,19 @@ no such types. Unsigned integers above the int64 range become strings.
 [how a row becomes a log record](docs/data-model.md), [configuration](docs/configuration.md),
 [delivery guarantees](docs/delivery.md) and [performance](docs/performance.md).
 
-## Building a collector with it
+## Getting a collector with it
 
-`builder-config.yaml` is an [`ocb`](https://opentelemetry.io/docs/collector/custom-collector/)
-manifest that includes this receiver:
+Each release has `otelcol-streamio` archives for Linux, macOS and Windows on amd64 and arm64, built with
+[`ocb`](https://opentelemetry.io/docs/collector/custom-collector/), plus `checksums.txt` and a build
+provenance attestation. Check an archive with `gh attestation verify <archive> --repo AlexAslan/streamio-otelreceiver`.
+
+To build your own, add the receiver to your manifest, or build the one in this repo:
 
 ```sh
-go install go.opentelemetry.io/collector/cmd/builder@latest
+go install go.opentelemetry.io/collector/cmd/builder@v0.167.0
 builder --config builder-config.yaml
 ./dist/otelcol-streamio --config collector.yaml
 ```
 
-I have not run `ocb` against this manifest; the receiver itself is tested through the collector's
-`receivertest` and `consumertest` helpers.
+`collector.example.yaml` is a starting point. CI builds this manifest on every change and checks the receiver
+is in the result.

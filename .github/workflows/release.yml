@@ -1,0 +1,125 @@
+name: release
+
+# On a v* tag this builds a collector with the receiver in it, using ocb, for six platforms, and
+# attaches the archives, their checksums and a build provenance attestation to the GitHub release.
+# Run by hand with publish off to check the build without touching any release.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build and, if publish is on, attach to. Leave empty to build the selected ref as "dev".
+        type: string
+        default: ""
+      publish:
+        description: Attach the archives to the release for that tag.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # Keep in step with the collector version in builder-config.yaml.
+  OCB_VERSION: v0.167.0
+
+jobs:
+  build:
+    name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        goos: [linux, darwin, windows]
+        goarch: [amd64, arm64]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install ocb
+        run: go install go.opentelemetry.io/collector/cmd/builder@${OCB_VERSION}
+
+      # The manifest builds the receiver from this checkout (path: .), so the binary is exactly the
+      # tagged source and does not wait on the module proxy.
+      - name: Render manifest
+        env:
+          TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'dev' }}
+        run: |
+          version="${TAG#v}"
+          sed "s#^  description:.*#&\n  version: ${version}#" builder-config.yaml > release-config.yaml
+          echo "VERSION=${TAG}" >> "$GITHUB_ENV"
+
+      - name: Build collector
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: builder --config release-config.yaml
+
+      - name: Package
+        run: |
+          name="otelcol-streamio_${VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}"
+          mkdir "$name"
+          bin=otelcol-streamio
+          if [ "${{ matrix.goos }}" = windows ]; then bin=otelcol-streamio.exe; fi
+          cp "dist/$bin" LICENSE collector.example.yaml "$name/"
+          mkdir -p out
+          if [ "${{ matrix.goos }}" = windows ]; then
+            zip -qr "out/$name.zip" "$name"
+          else
+            tar -czf "out/$name.tar.gz" "$name"
+          fi
+
+      - name: Upload archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: out/*
+          retention-days: 7
+
+  publish:
+    name: checksums, attestation and release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*
+          path: out
+          merge-multiple: true
+
+      - name: Checksums
+        run: cd out && sha256sum * > checksums.txt && cat checksums.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
+
+      # A tag push attaches to its release, creating one if the tag has none. A manual run only does
+      # so when asked to, and only for an existing tag.
+      - name: Attach to the release
+        if: github.ref_type == 'tag' || (inputs.publish && inputs.tag != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes --title "$TAG"
+          gh release upload "$TAG" --repo "$REPO" --clobber out/*
