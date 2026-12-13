@@ -2,6 +2,7 @@ name: release
 
 # On a v* tag this builds a collector with the receiver in it, using ocb, for six platforms, and
 # attaches the archives, their checksums and a build provenance attestation to the GitHub release.
+# It also pushes a linux/amd64 and linux/arm64 container image to ghcr.io, made from those same binaries.
 # Run by hand with publish off to check the build without touching any release.
 
 on:
@@ -127,3 +128,77 @@ jobs:
           gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || \
             gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes --title "$TAG"
           gh release upload "$TAG" --repo "$REPO" --clobber out/*
+
+  image:
+    name: container image
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/alexaslan/streamio-otelreceiver
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Download the linux archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-linux-*
+          path: out
+          merge-multiple: true
+
+      # The Dockerfile copies linux_<arch>/otelcol-streamio, one directory per platform.
+      - name: Unpack the binaries
+        run: |
+          for arch in amd64 arm64; do
+            mkdir "linux_${arch}"
+            tar -xzf out/otelcol-streamio_*_linux_${arch}.tar.gz --strip-components=1 -C "linux_${arch}" --wildcards '*/otelcol-streamio'
+          done
+
+      - name: Work out the tags
+        id: tags
+        env:
+          TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || 'dev' }}
+        run: |
+          tags="${IMAGE}:${TAG}"
+          # latest follows the highest release, so a pre-release or a manual run never moves it.
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then tags="${tags},${IMAGE}:latest"; fi
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "push=${{ github.ref_type == 'tag' || (inputs.publish && inputs.tag != '') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to ghcr.io
+        if: steps.tags.outputs.push == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ steps.tags.outputs.push == 'true' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=MIT
+
+      - name: Attest image provenance
+        if: steps.tags.outputs.push == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

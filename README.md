@@ -90,6 +90,12 @@ Each release has `otelcol-streamio` archives for Linux, macOS and Windows on amd
 [`ocb`](https://opentelemetry.io/docs/collector/custom-collector/), plus `checksums.txt` and a build
 provenance attestation. Check an archive with `gh attestation verify <archive> --repo AlexAslan/streamio-otelreceiver`.
 
+A container image for linux/amd64 and linux/arm64 is published with each release:
+
+```sh
+docker run --rm -v "$PWD/collector.yaml:/etc/otelcol/config.yaml:ro" ghcr.io/alexaslan/streamio-otelreceiver:latest
+```
+
 To build your own, add the receiver to your manifest, or build the one in this repo:
 
 ```sh
