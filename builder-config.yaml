@@ -5,6 +5,8 @@ dist:
 
 receivers:
   - gomod: github.com/AlexAslan/streamio-otelreceiver v0.0.0
+    import: github.com/AlexAslan/streamio-otelreceiver
+    name: streamiofilereceiver
     path: .
 
 exporters:
