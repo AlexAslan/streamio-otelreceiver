@@ -6,6 +6,8 @@ replace github.com/AlexAslan/streamio-otelreceiver => ../
 
 require (
 	github.com/AlexAslan/streamio-otelreceiver v0.0.0-00010101000000-000000000000
+	github.com/apache/arrow-go/v18 v18.9.0
+	github.com/klauspost/compress v1.20.5
 	github.com/open-telemetry/opentelemetry-collector-contrib/exporter/fileexporter v0.167.0
 	github.com/parquet-go/parquet-go v0.33.1
 	github.com/stretchr/testify v1.12.1
@@ -27,7 +29,6 @@ require (
 	github.com/AlexAslan/streamio v0.0.14 // indirect
 	github.com/DeRuina/timberjack v1.4.10 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
-	github.com/apache/arrow-go/v18 v18.9.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.49.0 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.33.26 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.7 // indirect
@@ -62,7 +63,6 @@ require (
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
-	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/knadh/koanf/maps v0.1.3 // indirect
 	github.com/knadh/koanf/providers/confmap v1.0.1 // indirect

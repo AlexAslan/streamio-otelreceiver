@@ -19,7 +19,7 @@ for the configuration and the mapping rules.
   `mdatagen` generates from it (see `CONTRIBUTING.md`); do not edit the generated files.
 - `testdata/` — configurations for the config test.
 - `bench/`, `e2e/` — separate modules: a throughput comparison with the contrib receivers, and a real
-  collector (receiver, `batch`, `file` exporter) run over files on disk (`make test-e2e`).
+  collector (receiver, `batch`, `file` exporter) run over files of every format on disk (`make test-e2e`).
 - `builder-config.yaml`, `collector.example.yaml` — an `ocb` manifest and a sample configuration.
 
 ## Build / test / lint
