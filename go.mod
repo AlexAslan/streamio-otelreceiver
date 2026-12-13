@@ -3,7 +3,8 @@ module github.com/AlexAslan/streamio-otelreceiver
 go 1.27
 
 require (
-	github.com/AlexAslan/streamio v0.0.11
+	github.com/AlexAslan/streamio v0.0.13
+	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/parquet-go/parquet-go v0.33.1
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
@@ -18,7 +19,6 @@ require (
 
 require (
 	github.com/andybalholm/brotli v1.3.0 // indirect
-	github.com/apache/arrow-go/v18 v18.9.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -60,5 +60,3 @@ require (
 	google.golang.org/grpc v1.85.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/AlexAslan/streamio => ../streamio

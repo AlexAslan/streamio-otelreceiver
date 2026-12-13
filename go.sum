@@ -1,5 +1,5 @@
-github.com/AlexAslan/streamio v0.0.11 h1:5TdDo2kV0wG772zWpa+BRg5Wkw6UmtWIRTTMRPBAGLI=
-github.com/AlexAslan/streamio v0.0.11/go.mod h1:bX2qzAg7ylOrfo/71eMWd2uF5bssDo6S3XfPo6KXUp0=
+github.com/AlexAslan/streamio v0.0.13 h1:TUoyIHw0zy6wqxq8vqrsJ9GTh3HSV6QWxlTWhVXhRJA=
+github.com/AlexAslan/streamio v0.0.13/go.mod h1:bX2qzAg7ylOrfo/71eMWd2uF5bssDo6S3XfPo6KXUp0=
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
 github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
 github.com/alecthomas/assert/v2 v2.10.0 h1:jjRCHsj6hBJhkmhznrCzoNpbA3zqy0fYiUcYZP/GkPY=
