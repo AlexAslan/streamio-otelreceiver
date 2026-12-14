@@ -62,9 +62,10 @@ objects.
 **Memory is the other side of that.** `streamio` peaks at 4 to 5 times the memory of `filelog`
 (107 to 149 MB against 30 MB), because 16 workers each hold a batch in flight and decode buffers,
 where `filelog` reads one line at a time. Fewer `workers` lowers it and also lowers throughput. The
-peak does grow with file size: reading 10M rows (1.95 GB of NDJSON, 564 MB of Parquet) peaked at about 1.1 GB
-and 0.3 to 0.5 GB, against 141 MB and 107 MB for the 500,000-row files here (the Parquet file is 27 MB, the
-NDJSON 93 MB).
+peak grows with file size and then levels off: reading 10M rows (1.95 GB of NDJSON, 564 MB of Parquet) peaked at
+about 1.1 GB and 0.3 to 0.5 GB, against 141 MB and 107 MB for the 500,000-row files here (the Parquet file is
+27 MB, the NDJSON 93 MB). NDJSON, CSV and TSV hold a read buffer of up to 32 MiB per worker, which is where
+the 1.1 GB comes from; `read_buffer_size` lowers it (see [memory](../docs/configuration.md#memory)).
 
 ## Read the numbers with these differences in mind
 

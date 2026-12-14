@@ -45,6 +45,7 @@ func TestConfig_Validate(t *testing.T) {
 		},
 		"unknown unmapped":     {valid(func(c *Config) { c.Fields.Unmapped = "somewhere" }), false},
 		"negative batch":       {valid(func(c *Config) { c.BatchSize = -1 }), false},
+		"negative buffer":      {valid(func(c *Config) { c.ReadBufferSize = -1 }), false},
 		"negative poll":        {valid(func(c *Config) { c.PollInterval = -time.Second }), false},
 		"one column two roles": {valid(func(c *Config) { c.Fields.Timestamp, c.Fields.Body = "a", "a" }), false},
 		"resource column also a role": {
@@ -290,4 +291,29 @@ func TestColumns_ParquetReadsOnlyThoseColumns(t *testing.T) {
 
 		assert.Equal(t, []string{"score", "tag"}, attributeNames(run(t, cfg, len(rows))), "columnar %v", columnar)
 	}
+}
+
+// TestReceiver_ReadBufferSizeKeepsEveryRow checks a read buffer far smaller than a line still reads every row.
+func TestReceiver_ReadBufferSizeKeepsEveryRow(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	var body strings.Builder
+	for i := range 400 {
+		fmt.Fprintf(&body, `{"time":"2024-01-01T00:00:%02dZ","level":"info","msg":"m%d","n":%d}`+"\n", i%60, i, i)
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.ndjson"), []byte(body.String()), 0o600))
+
+	cfg := createDefaultConfig()
+	cfg.Include = []string{filepath.Join(dir, "*.ndjson")}
+	cfg.Fields.Timestamp, cfg.Fields.Severity, cfg.Fields.Body = "time", "level", "msg"
+	cfg.ReadBufferSize = 64
+
+	got := run(t, cfg, 400)
+
+	total := 0
+	for _, l := range got {
+		total += l.LogRecordCount()
+	}
+	assert.Equal(t, 400, total)
 }

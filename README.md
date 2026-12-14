@@ -48,6 +48,7 @@ receivers:
     columns: []               # read only these columns (plus those fields names); empty reads all
     poll_interval: 0s         # 0 reads what matches once; above 0 rescans for new or changed files
     workers: 0                # decode workers per file; 0 = one per CPU
+    read_buffer_size: 0       # bytes each worker buffers for NDJSON/CSV/TSV; 0 = 32 MiB (lower it to save memory)
     batch_size: 250           # rows per batch passed down the pipeline
     max_row_errors: 0         # unreadable rows to skip per file (0 fails the file on the first)
     formats:                  # settings that apply to one format only
