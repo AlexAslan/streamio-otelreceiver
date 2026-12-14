@@ -9,6 +9,7 @@ streamiofile/full:
   poll_interval: 30s
   workers: 4
   batch_size: 500
+  read_buffer_size: 4194304
   max_row_errors: 10
   resource_attributes:
     deployment.environment: test

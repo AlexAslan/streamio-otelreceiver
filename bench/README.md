@@ -37,35 +37,35 @@ What is *not* the same, and is noted in the table of results:
 
 ## Results
 
-Apple M3 Max (16 cores), Go 1.27.3, `streamiofilereceiver` with default settings (one worker per CPU),
-500,000 rows. The `streamio` rows were re-run after the changes in the row-to-log mapping (now `internal/logmap`) that read the clock
-once per batch, reuse a dictionary's severity string and size the attribute map without the columns
-that have a role; the contrib rows are from the earlier run. Each case ran in its own process, three times in rotation, and the table is the mean
+Apple M3 Max (16 cores), Go 1.27.3, `streamiofilereceiver` v0.0.9 (streamio v0.0.17) with default settings (one
+worker per CPU), 500,000 rows. Every row in the table was re-run for this version. Each case ran in its own process, three times in rotation, and the table is the mean
 (rows/s also shows the lowest and highest run). `CPU s` is process CPU time per run, including the
 garbage collector. `Peak RSS` is the process's peak resident memory; an idle process holding only the
 benchmark setup is 22 MB. `allocs` is per run.
 
 | Format | Receiver | rows/s (min to max) | CPU s | Peak RSS | MB allocated | allocs |
 |---|---|---:|---:|---:|---:|---:|
-| NDJSON | **streamio** | **2.02 M** (1.96 to 2.09) | 0.73 | 218 MB | 424 | 9.2 M |
-| NDJSON | filelog | 0.43 M (0.41 to 0.46) | 1.67 | 30 MB | 1,596 | 28.1 M |
-| CSV | **streamio** | **1.84 M** (1.75 to 1.90) | 0.45 | 131 MB | 484 | 11.9 M |
-| CSV | filelog | 0.29 M (0.28 to 0.31) | 3.07 | 31 MB | 4,138 | 28.2 M |
-| TSV | **streamio** | **1.83 M** (1.80 to 1.84) | 0.45 | 130 MB | 484 | 11.9 M |
-| TSV | filelog | 0.31 M (0.29 to 0.33) | 2.98 | 30 MB | 4,138 | 28.2 M |
-| OTLP JSON | otlpjsonfile | 0.67 M (0.64 to 0.70) | 0.80 | 56 MB | 872 | 28.4 M |
-| Parquet | streamio | 9.46 M (8.23 to 10.20) | 0.49 | 106 MB | 328 | 6.4 M |
-| Arrow | streamio | 10.51 M (9.78 to 10.99) | 0.44 | 151 MB | 362 | 8.4 M |
+| NDJSON | **streamio** | **5.53 M** (5.35 to 5.67) | 1.14 | 141 MB | 333 | 8.4 M |
+| NDJSON | filelog | 0.47 M (0.47 to 0.47) | 1.54 | 31 MB | 1,596 | 28.1 M |
+| CSV | **streamio** | **5.19 M** (5.14 to 5.23) | 1.02 | 139 MB | 463 | 11.9 M |
+| CSV | filelog | 0.32 M (0.31 to 0.33) | 2.87 | 30 MB | 4,138 | 28.2 M |
+| TSV | **streamio** | **5.12 M** (4.97 to 5.29) | 1.02 | 126 MB | 463 | 11.9 M |
+| TSV | filelog | 0.31 M (0.31 to 0.32) | 2.91 | 30 MB | 4,138 | 28.2 M |
+| OTLP JSON | otlpjsonfile | 0.73 M (0.73 to 0.74) | 0.73 | 56 MB | 872 | 28.4 M |
+| Parquet | streamio | 10.42 M (10.32 to 10.50) | 0.46 | 107 MB | 328 | 5.4 M |
+| Arrow | streamio | 11.77 M (11.56 to 12.02) | 0.41 | 149 MB | 355 | 5.4 M |
 
-On the same file, `streamio` is about 4.7 times faster than `filelog` on NDJSON and 6 times faster on
-CSV and TSV, and it uses less total CPU despite using several cores. It also allocates about a third
-as many objects.
+On the same file, `streamio` is about 12 times faster than `filelog` on NDJSON and 16 to 17 times faster on
+CSV and TSV, and it uses less total CPU despite using several cores. It also allocates 30 to 40% as many
+objects.
 
-**Memory is the other side of that.** `streamio` peaks at 4 to 7 times the memory of `filelog`
-(110 to 218 MB against 30 MB), because 16 workers each hold a batch in flight and decode buffers,
+**Memory is the other side of that.** `streamio` peaks at 4 to 5 times the memory of `filelog`
+(107 to 149 MB against 30 MB), because 16 workers each hold a batch in flight and decode buffers,
 where `filelog` reads one line at a time. Fewer `workers` lowers it and also lowers throughput. The
-peak does not grow with file size (the Parquet file here is 27 MB, the NDJSON 93 MB), but this has
-only been measured at this one size.
+peak grows with file size and then levels off: reading 10M rows (1.95 GB of NDJSON, 564 MB of Parquet) peaked at
+about 1.1 GB and 0.3 to 0.5 GB, against 141 MB and 107 MB for the 500,000-row files here (the Parquet file is
+27 MB, the NDJSON 93 MB). NDJSON, CSV and TSV hold a read buffer of up to 32 MiB per worker, which is where
+the 1.1 GB comes from; `read_buffer_size` lowers it (see [memory](../docs/configuration.md#memory)).
 
 ## Read the numbers with these differences in mind
 

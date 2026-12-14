@@ -59,6 +59,9 @@ type Config struct {
 	PollInterval time.Duration `mapstructure:"poll_interval"`
 	// Workers is how many decode workers run per file; zero means one per CPU.
 	Workers int `mapstructure:"workers"`
+	// ReadBufferSize is the read buffer, in bytes, each worker holds for an NDJSON, CSV or TSV file; zero
+	// means 32 MiB. A smaller one lowers memory and read speed together.
+	ReadBufferSize int `mapstructure:"read_buffer_size"`
 	// BatchSize is how many rows go into each batch of logs passed down the pipeline.
 	BatchSize int `mapstructure:"batch_size"`
 	// MaxRowErrors is how many unreadable rows to skip per file before giving up on it.
@@ -166,9 +169,12 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// validateCounts rejects a negative number of workers, rows or errors, or a negative interval.
+// validateCounts rejects a negative number of workers, rows, errors or bytes, or a negative interval.
 func (c *Config) validateCounts() error {
-	counts := map[string]int{"workers": c.Workers, "batch_size": c.BatchSize, "max_row_errors": c.MaxRowErrors}
+	counts := map[string]int{
+		"workers": c.Workers, "batch_size": c.BatchSize, "max_row_errors": c.MaxRowErrors,
+		"read_buffer_size": c.ReadBufferSize,
+	}
 	for name, v := range counts {
 		if v < 0 {
 			return fmt.Errorf("%s %w", name, errNegative)

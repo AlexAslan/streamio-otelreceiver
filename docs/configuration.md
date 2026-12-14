@@ -53,9 +53,28 @@ A column can fill only one role. `fields.body` cannot be set together with `fiel
 |---|---|---|
 | `workers` | `0` | Decode workers per file. `0` means one per CPU. |
 | `columns` | all | The only columns to read, plus every column `fields` names. Parquet and Arrow never read the others; NDJSON, CSV and TSV read everything and drop the rest. A name also selects a map column's entries (`attributes.region` selects `attributes`). |
+| `read_buffer_size` | `0` | Bytes of read buffer each worker holds for an NDJSON, CSV or TSV file. `0` means 32 MiB. See [memory](#memory). |
 | `batch_size` | `250` | Rows per `plog.Logs` passed down the pipeline. |
 | `max_row_errors` | `0` | Unreadable rows to skip per file. `0` fails the file on the first one. Applies to the record path. |
 | `resource_attributes` | none | Attributes added to every resource as given. |
+
+### Memory
+
+An NDJSON, CSV or TSV file is read in chunks, and each worker holds a read buffer the size of its chunk, up to
+32 MiB. Memory therefore climbs with the size of the file and levels off at about 70 MB per worker, so 16
+workers on a file of 1 GB or more peak at about 1.1 GB. Parquet and Arrow do not use a read buffer.
+
+Measured on a 1.95 GB NDJSON file (10M rows, 16 cores, `workers: 0`):
+
+| `read_buffer_size` | Peak memory | Rows/s |
+|---|---:|---:|
+| `0` (32 MiB) | 1.1 GB | 7.7M |
+| `16777216` | 0.7 to 0.8 GB | 6.6M |
+| `8388608` | 0.5 GB | 6.3M |
+| `4194304` | 0.3 to 0.35 GB | 5.2M |
+
+For the same saving, a smaller buffer costs less speed than fewer workers: `4194304` with every worker reads about
+5.2M rows/s in about 340 MB, while `workers: 8` with the default buffer reads about 5.1M rows/s in about 585 MB.
 
 ## How the settings are checked
 
@@ -64,7 +83,7 @@ A column can fill only one role. `fields.body` cannot be set together with `fiel
 - an empty `include`;
 - a `format` that is not in the list;
 - an `unmapped` that is not `attributes` or `body`;
-- a negative `workers`, `batch_size`, `max_row_errors` or `poll_interval`;
+- a negative `workers`, `batch_size`, `max_row_errors`, `read_buffer_size` or `poll_interval`;
 - one column named for two roles, or a resource column that is also a role;
 - an empty name in `fields.resource` or `columns`;
 - `fields.body` together with `fields.unmapped: body`.
