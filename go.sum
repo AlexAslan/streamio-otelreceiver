@@ -1,7 +1,7 @@
 cloud.google.com/go/compute/metadata v0.10.0 h1:pyKMUQSwchgkIBBJGdILqQbs/BNJXqwSA7Ej6LAvvtY=
 cloud.google.com/go/compute/metadata v0.10.0/go.mod h1:rGFHRrIif570kSibjFTMbt6/4/tzgJWFGI/HVol4GIk=
-github.com/AlexAslan/streamio v0.0.16 h1:85IFiQDlYgy4W2+08G4YBPEmT75ma03k1shhuBQlJVE=
-github.com/AlexAslan/streamio v0.0.16/go.mod h1:4GHRuZ4fAZwWEjHFlV4rnOBhF+VG32hXB0hBdqSpkBw=
+github.com/AlexAslan/streamio v0.0.17 h1:OTYTmb7nZBleNwoB7noQJhiKY5Pth8fswCfJPAspd8g=
+github.com/AlexAslan/streamio v0.0.17/go.mod h1:4GHRuZ4fAZwWEjHFlV4rnOBhF+VG32hXB0hBdqSpkBw=
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
 github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=

@@ -91,7 +91,7 @@ no such types. Unsigned integers above the int64 range become strings.
   Arrow, 2M from NDJSON and 1.8M from CSV and TSV, which is 4.7 to 6 times `filelogreceiver` on
   the same files, at several times its peak memory (see [`bench/`](bench/README.md)). Those figures stop at the decoder. Through the
   whole receiver, mapping every row to a log record with ten attributes and handing it to the next component, the same
-  200,000-row files give about 5.6M rows/s from Parquet and 0.9M from NDJSON (`BenchmarkReceiver_Parquet` and
+  200,000-row files give about 5.6M rows/s from Parquet and 5.0M from NDJSON (`BenchmarkReceiver_Parquet` and
   `BenchmarkReceiver_NDJSON`). A real pipeline will be limited by its exporter.
 
 ## Documentation
