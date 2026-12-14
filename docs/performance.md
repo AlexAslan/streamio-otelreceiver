@@ -121,6 +121,38 @@ service:
 - Memory stayed flat after the first 10 seconds at about 2.9 GB, and total allocation was 686 GB (2.4 KB a row), the
   same as the earlier run.
 
+Batching in the exporter's sending queue (`sending_queue` with a `batch` section, which the `debug` exporter and
+the OTLP exporters accept) is the alternative to the `batch` processor. Same file, `debug` exporter at
+`verbosity: basic`, both batching 8,192 records (34,692 batches, 284,196,135 records sent in each):
+
+| 284 M rows, one run each | Records/s | Read time | Cores busy | Peak RSS | CPU |
+|---|---:|---:|---:|---:|---:|
+| `batch` processor | 2.97 M | 96.3 s | 8.9 | 2.86 GB | 852 core-s |
+| queue batching, `num_consumers: 16` | **3.56 M** | 79.8 s | 13.4 | 4.33 GB | 1,076 core-s |
+| queue batching, `num_consumers: 1` | 2.79 M | 101.9 s | 13.3 | 6.88 GB | 1,350 core-s |
+
+```yaml
+exporters:
+  debug:
+    verbosity: basic
+    sending_queue:
+      num_consumers: 16
+      block_on_overflow: true   # wait for room instead of refusing the receiver's batch
+      sizer: items
+      queue_size: 500000
+      batch: {min_size: 8192, max_size: 8192, flush_timeout: 200ms}
+```
+
+- Queue batching with enough consumers is 20% faster than the `batch` processor and uses the cores it leaves idle,
+  but it is still 30% below the receiver alone (5.10 M), and it costs more memory (4.3 GB against 2.9 GB) and
+  CPU (26% more). It is not a free replacement.
+- With one consumer it is slower than the `batch` processor and holds up to 6.9 GB, because the queue fills while
+  the receiver keeps reading. Set `num_consumers` high, and keep `queue_size` to what you can hold in memory.
+- Set `block_on_overflow: true`. Without it a full queue returns a retryable error to the receiver, which
+  counts the batch as refused.
+- The `debug` exporter was used because `nop` takes no configuration. Behind the `batch` processor it read at
+  2.97 M, close to the 2.83 M behind `nop`, so the exporter itself is not what limits these runs.
+
 ## What did not help
 
 - **Interning strings per batch with a map.** The map cost more than the allocations it saved.
