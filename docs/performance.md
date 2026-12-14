@@ -91,6 +91,36 @@ the whole file down the record path:
 - About 45 allocations and 2.4 KB per row remain, nearly all of them `pdata` attribute objects.
 - Sizing nested maps and lists up front, and reading maps as columns, are the two changes behind this.
 
+### In a collector
+
+The same file read by the released v0.0.11 collector (`otelcol-streamio`), 16 workers, the file already in the page
+cache, with the receiver's own counters scraped once a second from a Prometheus reader:
+
+```yaml
+service:
+  telemetry:
+    metrics:
+      level: detailed
+      readers:
+        - pull: {exporter: {prometheus: {host: 127.0.0.1, port: 8888}}}
+```
+
+`otelcol_receiver_accepted_log_records` counts records as they are passed on, and `otelcol_process_cpu_seconds`,
+`otelcol_process_memory_rss` and `otelcol_process_runtime_*` give CPU and memory. Every run accepted all
+284,196,135 records and refused none.
+
+| 284 M rows, one run each | Records/s | Read time | Cores busy | Peak RSS | CPU |
+|---|---:|---:|---:|---:|---:|
+| receiver → `nop` | **5.10 M** | 55.7 s | 14.3 | 3.10 GB | 795 core-s |
+| `memory_limiter` → `nop` | 4.81 M | 59.3 s | 14.2 | 3.14 GB | 848 core-s |
+| `memory_limiter` → `batch` → `nop` | 2.83 M | 100.4 s | 8.5 | 2.81 GB | 849 core-s |
+
+- The receiver is not the limit once a `batch` processor is in the pipeline. Throughput fell by 45% and the busy
+  cores from 14 to 8.5, so the receiver spends its time waiting on the processor. That fits one batching
+  goroutine, but it has not been profiled here. `memory_limiter` alone cost about 6%.
+- Memory stayed flat after the first 10 seconds at about 2.9 GB, and total allocation was 686 GB (2.4 KB a row), the
+  same as the earlier run.
+
 ## What did not help
 
 - **Interning strings per batch with a map.** The map cost more than the allocations it saved.
