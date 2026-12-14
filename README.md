@@ -87,12 +87,12 @@ no such types. Unsigned integers above the int64 range become strings.
   `formats.arrow.columnar`, both on by default), which skips building a record per row and shares one string per dictionary entry. Other
   files, and a Parquet file or Arrow file with a column of another shape (a map inside a list, say),
   are read as records with no change in output.
-- On an Apple M3 Max (16 cores), into a consumer that only counts rows: about 9M to 10M rows/s from Parquet and
-  Arrow, 2M from NDJSON and 1.8M from CSV and TSV, which is 4.7 to 6 times `filelogreceiver` on
-  the same files, at several times its peak memory (see [`bench/`](bench/README.md)). Those figures stop at the decoder. Through the
-  whole receiver, mapping every row to a log record with ten attributes and handing it to the next component, the same
-  200,000-row files give about 5.6M rows/s from Parquet and 5.0M from NDJSON (`BenchmarkReceiver_Parquet` and
-  `BenchmarkReceiver_NDJSON`). A real pipeline will be limited by its exporter.
+- On an Apple M3 Max (16 cores), mapping every row to a log record and handing it to a consumer that only counts
+  rows: about 10M rows/s from Parquet, 12M from Arrow, 5.5M from NDJSON and 5.1M to 5.2M from CSV and TSV, which is
+  12 to 17 times `filelogreceiver` on the same files (see [`bench/`](bench/README.md)). The rate holds on larger files: 10M
+  rows (1.95 GB of NDJSON, 564 MB of Parquet) read at about 8M and 10M rows/s. A small file, a few hundred
+  thousand rows, spends a larger share of its run on starting up, so it reads a little slower. A real pipeline will
+  be limited by its exporter.
 
 ## Documentation
 
