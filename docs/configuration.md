@@ -76,6 +76,20 @@ Measured on a 1.95 GB NDJSON file (10M rows, 16 cores, `workers: 0`):
 For the same saving, a smaller buffer costs less speed than fewer workers: `4194304` with every worker reads about
 5.2M rows/s in about 340 MB, while `workers: 8` with the default buffer reads about 5.1M rows/s in about 585 MB.
 
+### Telemetry
+
+The receiver reports the collector's standard receiver metrics, so existing dashboards and alerts work:
+
+| Metric | Meaning |
+|---|---|
+| `otelcol_receiver_accepted_log_records` | Log records the next component took. |
+| `otelcol_receiver_refused_log_records` | Log records the next component returned an error for. |
+
+Each batch of `batch_size` rows counts once as it is passed on, so the counters climb steadily while a large file is read. Both carry the
+`receiver` and `transport` (`file`) attributes. Set `service::telemetry::metrics::level` to `normal` or above
+and add a `prometheus` reader to scrape them, along with the collector's own `otelcol_process_*` CPU and memory
+metrics.
+
 ## How the settings are checked
 
 `Validate` runs before any file is touched and rejects:
