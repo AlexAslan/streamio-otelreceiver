@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/receiver"
+	"go.opentelemetry.io/collector/receiver/receiverhelper"
 	"go.uber.org/zap"
 
 	"github.com/AlexAslan/streamio-otelreceiver/internal/logmap"
@@ -47,6 +48,7 @@ type stamp struct {
 type fileReceiver struct {
 	cfg    *Config
 	next   consumer.Logs
+	obs    *receiverhelper.ObsReport
 	logger *zap.Logger
 	done   map[string]stamp
 	cancel context.CancelFunc
@@ -54,8 +56,14 @@ type fileReceiver struct {
 	mu     sync.Mutex
 }
 
-func newReceiver(cfg *Config, settings receiver.Settings, next consumer.Logs) *fileReceiver {
-	return &fileReceiver{cfg: cfg, next: next, logger: settings.Logger, done: map[string]stamp{}}
+func newReceiver(cfg *Config, settings receiver.Settings, next consumer.Logs) (*fileReceiver, error) {
+	obs, err := receiverhelper.NewObsReport(receiverhelper.ObsReportSettings{
+		ReceiverID: settings.ID, Transport: "file", ReceiverCreateSettings: settings,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("setting up the receiver's telemetry: %w", err)
+	}
+	return &fileReceiver{cfg: cfg, next: next, obs: obs, logger: settings.Logger, done: map[string]stamp{}}, nil
 }
 
 // Start begins reading in the background; it returns at once.
@@ -197,7 +205,7 @@ func (r *fileReceiver) readFile(ctx context.Context, path string) error {
 		}))
 	}
 
-	d := logmap.NewDelivery(ctx, r.next, m)
+	d := logmap.NewDelivery(ctx, r.next, m, r.obs)
 	if r.columnar(path) {
 		err := streamio.ConsumeColumns(ctx, path, func() (streamio.ColumnConsumer, error) {
 			return d.Columns(), nil

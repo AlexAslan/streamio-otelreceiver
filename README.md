@@ -84,6 +84,8 @@ no such types. Unsigned integers above the int64 range become strings.
   are picked up; the record of what was read is in memory only, so a restart reads everything again.
 - If the next component refuses a batch, that file stops with an error, is logged, and is retried on
   the next poll. Rows already delivered are not taken back, so a retry can deliver them twice.
+- It reports `otelcol_receiver_accepted_log_records` and `otelcol_receiver_refused_log_records` like any other receiver
+  (see [telemetry](docs/configuration.md#telemetry)).
 - Parquet and Arrow files with flat columns, and Arrow lists and structs, are read column by column (`formats.parquet.columnar` and
   `formats.arrow.columnar`, both on by default), which skips building a record per row and shares one string per dictionary entry. Other
   files, and a Parquet file or Arrow file with a column of another shape (a map inside a list, say),

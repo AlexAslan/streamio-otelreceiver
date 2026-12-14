@@ -2,6 +2,7 @@ package streamiofilereceiver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/AlexAslan/streamio-otelreceiver/internal/metadata"
 )
@@ -316,4 +318,90 @@ func TestReceiver_ReadBufferSizeKeepsEveryRow(t *testing.T) {
 		total += l.LogRecordCount()
 	}
 	assert.Equal(t, 400, total)
+}
+
+var errDownstreamFull = errors.New("downstream is full")
+
+// logRecords returns the sum of the named counter's data points, or -1 when it has none.
+func logRecords(t *testing.T, tel *componenttest.Telemetry, name string) int64 {
+	t.Helper()
+
+	m, err := tel.GetMetric(name)
+	if err != nil {
+		return -1
+	}
+	sum, ok := m.Data.(metricdata.Sum[int64])
+	require.True(t, ok, "%s is not an integer sum", name)
+
+	var total int64
+	for _, dp := range sum.DataPoints {
+		total += dp.Value
+	}
+	return total
+}
+
+func TestReceiver_CountsAcceptedLogRecords(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	var body strings.Builder
+	for i := range 300 {
+		fmt.Fprintf(&body, `{"time":"2024-01-01T00:00:%02dZ","level":"info","msg":"m%d"}`+"\n", i%60, i)
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.ndjson"), []byte(body.String()), 0o600))
+
+	cfg := createDefaultConfig()
+	cfg.Include = []string{filepath.Join(dir, "*.ndjson")}
+	cfg.Fields.Timestamp, cfg.Fields.Severity, cfg.Fields.Body = "time", "level", "msg"
+	cfg.BatchSize = 50
+	require.NoError(t, cfg.Validate())
+
+	tel := componenttest.NewTelemetry()
+	t.Cleanup(func() { require.NoError(t, tel.Shutdown(context.Background())) })
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.TelemetrySettings = tel.NewTelemetrySettings()
+
+	sink := new(consumertest.LogsSink)
+	r, err := NewFactory().CreateLogs(context.Background(), settings, cfg, sink)
+	require.NoError(t, err)
+	require.NoError(t, r.Start(context.Background(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, r.Shutdown(context.Background())) })
+	require.Eventually(t, func() bool { return sink.LogRecordCount() == 300 }, 10*time.Second, 10*time.Millisecond)
+
+	assert.Equal(t, int64(300), logRecords(t, tel, "otelcol_receiver_accepted_log_records"))
+	assert.LessOrEqual(t, logRecords(t, tel, "otelcol_receiver_refused_log_records"), int64(0), "nothing was refused")
+}
+
+func TestReceiver_CountsRefusedLogRecords(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	var body strings.Builder
+	for i := range 120 {
+		fmt.Fprintf(&body, `{"time":"2024-01-01T00:00:%02dZ","level":"info","msg":"m%d"}`+"\n", i%60, i)
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.ndjson"), []byte(body.String()), 0o600))
+
+	cfg := createDefaultConfig()
+	cfg.Include = []string{filepath.Join(dir, "*.ndjson")}
+	cfg.Fields.Timestamp, cfg.Fields.Severity, cfg.Fields.Body = "time", "level", "msg"
+	cfg.BatchSize = 40
+	cfg.Workers = 1
+	require.NoError(t, cfg.Validate())
+
+	tel := componenttest.NewTelemetry()
+	t.Cleanup(func() { require.NoError(t, tel.Shutdown(context.Background())) })
+	settings := receivertest.NewNopSettings(metadata.Type)
+	settings.TelemetrySettings = tel.NewTelemetrySettings()
+
+	refuse := consumertest.NewErr(errDownstreamFull)
+	r, err := NewFactory().CreateLogs(context.Background(), settings, cfg, refuse)
+	require.NoError(t, err)
+	require.NoError(t, r.Start(context.Background(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, r.Shutdown(context.Background())) })
+
+	require.Eventually(t, func() bool {
+		return logRecords(t, tel, "otelcol_receiver_refused_log_records") >= 40
+	}, 10*time.Second, 10*time.Millisecond)
+	assert.LessOrEqual(t, logRecords(t, tel, "otelcol_receiver_accepted_log_records"), int64(0), "nothing was accepted")
 }

@@ -35,5 +35,5 @@ func createLogs(
 	if !ok {
 		return nil, fmt.Errorf("%w: %T", errWrongConfig, cfg)
 	}
-	return newReceiver(c, settings, next), nil
+	return newReceiver(c, settings, next)
 }

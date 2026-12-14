@@ -118,7 +118,8 @@ func TestColumnarFollowsTheContentsNotTheName(t *testing.T) {
 	require.NoError(t, f.Close())
 
 	settings := receivertest.NewNopSettings(metadata.Type)
-	r := newReceiver(createDefaultConfig(), settings, consumertest.NewNop())
+	r, err := newReceiver(createDefaultConfig(), settings, consumertest.NewNop())
+	require.NoError(t, err)
 	require.True(t, r.columnar(path), "a Parquet file is columnar whatever it is called")
 
 	r.cfg.Formats.Parquet.Columnar = false

@@ -335,6 +335,8 @@ go.opentelemetry.io/collector/processor/xprocessor v0.167.0 h1:T07G6uFQMImHm+/7G
 go.opentelemetry.io/collector/processor/xprocessor v0.167.0/go.mod h1:IsA1+Tsc8sqy+z2/61e1A6liQB0z6r9YAbOsCg1QKKA=
 go.opentelemetry.io/collector/receiver v1.73.0 h1:WFYD2UN18T5HHgh+XYVREBBj7XtKbpycJPXiqCMNHmA=
 go.opentelemetry.io/collector/receiver v1.73.0/go.mod h1:osymeANdWqjEIDMptX7xq8TRdKRWwhOGLKK6q+JPpu0=
+go.opentelemetry.io/collector/receiver/receiverhelper v0.167.0 h1:88Mf/o0EbcFexH1ZJYcMBIDnQrwIF2kZWQ964xEXBRA=
+go.opentelemetry.io/collector/receiver/receiverhelper v0.167.0/go.mod h1:GtUkWni2Z9eaDqcEHu5eRMYgNiS7ekjAOncRMqLTJBs=
 go.opentelemetry.io/collector/receiver/receivertest v0.167.0 h1:Xk1NiZF/oZIqIs4dsUXl28kIHzlErzMe/mY7OXbar7o=
 go.opentelemetry.io/collector/receiver/receivertest v0.167.0/go.mod h1:AgPXmy/QvEv428U0ZG832eo8fXN9epqVcbfIKBvVBt8=
 go.opentelemetry.io/collector/receiver/xreceiver v0.167.0 h1:3m6A+rDM6onYziNG9tEHjTftuVypnaW1JAlV61NVCzY=
