@@ -51,7 +51,8 @@ traffic.
   missing or forbidden. A file that fails part-way is read again from the start on the next poll, so rows can
   be delivered twice (at least once), as for local files.
 - **Binary size:** object support adds about 23 MB to a minimal collector (43 MB to 66 MB), most of it the Google
-  Cloud Storage client. Build with `-tags objectio_no_gcs` to leave it out (49 MB); `gs://` includes then fail with
+  Cloud Storage client. Build with `-tags objectio_no_gcs` to leave it out (49 MB), and likewise
+  `objectio_no_s3` or `objectio_no_azure`. An include for a provider that was left out fails with
   `objectio: this provider was left out of the build`.
 - **Memory:** each worker may hold about 32 MiB of fetched blocks. Many small objects are read one after
   another and cost a few requests each.
