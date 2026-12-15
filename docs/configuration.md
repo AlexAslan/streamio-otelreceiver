@@ -60,6 +60,10 @@ traffic.
   | `objectio_no_gcs,objectio_no_azure` | 68.8 MB | +3.7 MB |
   | `objectio_no_gcs,objectio_no_azure,objectio_no_s3` | 65.1 MB | +0.07 MB |
 
+  The released collector and container image are built with `objectio_no_gcs` (`build_tags` in
+  `builder-config.yaml`), so `gs://` does not work in them. To read from Google Cloud Storage, remove that line
+  and build your own collector with `ocb`.
+
   An include for a provider that was left out fails with `objectio: this provider was left out of the build`.
 - **Memory:** each worker may hold about 32 MiB of fetched blocks. Many small objects are read one after
   another and cost a few requests each.
