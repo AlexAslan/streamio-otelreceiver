@@ -21,6 +21,12 @@ streamiofile/full:
     trace_id: trace
     span_id: span
     resource: [service]
+  remote:
+    endpoint: http://localhost:4566
+    region: eu-west-1
+    block_size: 1048576
+    path_style: true
+    allow_insecure: true
   formats:
     csv:
       has_header: false

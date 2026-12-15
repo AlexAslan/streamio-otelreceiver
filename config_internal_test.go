@@ -56,6 +56,10 @@ func TestLoadConfig(t *testing.T) {
 			BatchSize:      500,
 			ReadBufferSize: 4194304,
 			MaxRowErrors:   10,
+			Remote: RemoteConfig{
+				Endpoint: "http://localhost:4566", Region: "eu-west-1", BlockSize: 1048576,
+				PathStyle: true, AllowInsecure: true,
+			},
 			Formats: FormatsConfig{
 				CSV:     CSVConfig{HasHeader: false},
 				Parquet: ColumnarConfig{Columnar: false},
