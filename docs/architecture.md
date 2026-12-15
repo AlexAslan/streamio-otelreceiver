@@ -9,7 +9,7 @@ flowchart TB
         subgraph pkg["package streamiofilereceiver"]
             factory["factory.go<br/>NewFactory"]
             config["config.go<br/>Config, Validate, defaults"]
-            recv["receiver.go<br/>Start / Shutdown<br/>scan, matches, readFile"]
+            recv["receiver.go, source.go<br/>Start / Shutdown<br/>scan, list, open, readFile"]
         end
         subgraph lm["internal/logmap"]
             bc["columns.go<br/>ColumnConsumer<br/>(column batches to records)"]
@@ -17,14 +17,19 @@ flowchart TB
         end
         next["consumer.Logs<br/>(next component)"]
     end
+    subgraph oio["github.com/AlexAslan/streamio/objectio"]
+        objects["Open, List<br/>S3 · GCS · Azure · https<br/>(rangeio: blocks, read-ahead, retries)"]
+    end
     subgraph sio["github.com/AlexAslan/streamio"]
-        consumeColumns["ConsumeColumns<br/>typed column batches"]
-        consumeFile["ConsumeFile<br/>one record per row"]
+        consumeColumns["ConsumeColumnsReaderAt<br/>typed column batches"]
+        consumeFile["ConsumeReaderAt<br/>one record per row"]
         decoders["Decoders<br/>NDJSON · CSV/TSV · Parquet · Arrow<br/>compression"]
     end
 
     factory --> config
     factory --> recv
+    recv -- "s3:// gs:// azblob:// https://" --> objects
+    objects -- "io.ReaderAt" --> consumeColumns
     recv --> consumeColumns
     recv --> consumeFile
     consumeColumns --> decoders
@@ -39,7 +44,8 @@ flowchart TB
 |---|---|
 | `factory.go` | Registers the receiver as `streamiofile`, logs only, development stability. |
 | `config.go` | The `Config` type, its defaults and `Validate`. No file is touched while validating. |
-| `receiver.go` | Lifecycle (`Start`, `Shutdown`), finding files, remembering what was read and choosing how to read a file. |
+| `receiver.go` | Lifecycle (`Start`, `Shutdown`), remembering what was read and choosing how to read a file. |
+| `source.go` | Where a file or object comes from: listing `include` and `exclude` into `location`s, opening one as a `streamio.Source`, and the `objectStore` seam over `objectio` that tests replace. |
 | `internal/metadata` | The component's type and stability. |
 | `internal/logmap` | Everything between a row and a `plog.Logs`; it knows nothing of files or the collector's lifecycle. |
 | `testdata/` | Configurations the config test loads. |
@@ -98,11 +104,12 @@ collector keeps running; it simply has nothing more to read.
 ```mermaid
 stateDiagram-v2
     [*] --> Matched: include matches, exclude does not
-    Matched --> Skipped: same size and modification time as last read
+    Matched --> Skipped: same size, modification time and version as last read
     Matched --> Reading: new, or size or time changed
     Reading --> Done: every row delivered
     Reading --> Failed: error, or next consumer refused a batch
     Done --> Matched: next poll
+    Reading --> Reading: object read failed, tried again up to 3 times
     Failed --> Matched: next poll, tried again
     Skipped --> Matched: next poll
     Done --> [*]: shutdown
@@ -112,8 +119,27 @@ stateDiagram-v2
     end note
 ```
 
-"Done" is remembered in memory only, keyed by path, size and modification time. See
+"Done" is remembered in memory only, keyed by path or URL, with the size, modification time and, for an object, its version (ETag or generation). See
 [delivery.md](delivery.md).
+
+## Files and objects
+
+Both reach the decoders as a `streamio.Source`: an `io.ReaderAt`, a size and a name. `source.go` makes it
+the same way for every `include` entry, so nothing after it knows which it is.
+
+| | File | Object |
+|---|---|---|
+| Listed by | `filepath.Glob`, then `os.Stat` | `objectio.List` (one `https://` URL is opened instead) |
+| Opened by | `os.Open` | `objectio.Open`, which reads the range-fetching `rangeio` reader |
+| Name on records | the path | `scheme://bucket/key`, never the query or user info |
+| Changed when | size or modification time | size, modification time or version |
+| On failure | read again at the next poll | tried up to three times, then at the next poll |
+
+The receiver keeps two names for an object. The URL that opens it may hold a signature, so it only goes to
+`objectio`; the redacted name is what is logged and put on records. `objectio` fetches large byte ranges
+instead of the many small reads a decoder makes, so Parquet column projection also saves network traffic.
+The `objectStore` interface is the one place the receiver touches it, which is why the unit tests run
+against an in-memory store and only the emulator tests need Docker.
 
 ## Choosing how to read: columns or records
 
@@ -122,7 +148,7 @@ and falls back to the record path when streamio says it cannot.
 
 ```mermaid
 flowchart TD
-    start([readFile path]) --> fmt{"Format<br/>(config.format, else detected)"}
+    start([readFile location]) --> fmt{"Format<br/>(config.format, else detected)"}
     fmt -- "parquet" --> pq{"formats.parquet.columnar?"}
     fmt -- "arrow" --> ar{"formats.arrow.columnar?"}
     fmt -- "ndjson · csv · tsv" --> rec
@@ -130,11 +156,11 @@ flowchart TD
     ar -- "false" --> rec
     pq -- "true" --> col
     ar -- "true" --> col
-    col["streamio.ConsumeColumns"] --> ok{"Result"}
+    col["streamio.ConsumeColumnsReaderAt"] --> ok{"Result"}
     ok -- "rows delivered" --> done([done])
     ok -- "ErrNotColumnar<br/>e.g. a Parquet list, an Arrow map of integers" --> rec
     ok -- "other error" --> fail([file failed, logged])
-    rec["streamio.ConsumeFile<br/>one record.Record per row"] --> done
+    rec["streamio.ConsumeReaderAt<br/>one record.Record per row"] --> done
 ```
 
 Both paths give the **same log records**; `TestColumnarMatchesRecordPath` pins that. The column path

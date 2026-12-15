@@ -28,6 +28,32 @@ func isRemoteScheme(scheme string) bool {
 	}
 }
 
+// objectStore lists and opens objects; the receiver uses objectio's, and tests replace it.
+type objectStore interface {
+	List(ctx context.Context, pattern string) ([]objectio.Entry, error)
+	Open(ctx context.Context, url string) (remoteObject, error)
+}
+
+// remoteObject is an opened object: what *objectio.Object offers the receiver.
+type remoteObject interface {
+	Source() streamio.Source
+	Info() rangeio.Info
+	Stats() rangeio.Stats
+	Close() error
+}
+
+// cloudStore is the objectStore backed by objectio.
+type cloudStore struct{ opts []objectio.Option }
+
+func (c cloudStore) List(ctx context.Context, pattern string) ([]objectio.Entry, error) {
+	return objectio.List(ctx, pattern, c.opts...) //nolint:wrapcheck // the caller adds the pattern
+}
+
+//nolint:ireturn // objectStore returns the interface.
+func (c cloudStore) Open(ctx context.Context, url string) (remoteObject, error) {
+	return objectio.Open(ctx, url, c.opts...) //nolint:wrapcheck // the caller adds the name
+}
+
 // location is one file or object the receiver can read.
 type location struct {
 	// id is what opens it: a path, or a URL that must never be logged, since it may hold a signature.
@@ -122,7 +148,7 @@ func listLocal(pattern string) ([]location, error) {
 // opened to learn its size and version.
 func (r *fileReceiver) listRemote(ctx context.Context, pattern string) ([]location, error) {
 	if schemeOf(pattern) == schemeHTTPS {
-		obj, err := objectio.Open(ctx, pattern, r.objectOptions()...)
+		obj, err := r.objects.Open(ctx, pattern)
 		if err != nil {
 			return nil, fmt.Errorf("include %q: %w", rangeio.Redact(pattern), err)
 		}
@@ -133,7 +159,7 @@ func (r *fileReceiver) listRemote(ctx context.Context, pattern string) ([]locati
 		}}, nil
 	}
 
-	entries, err := objectio.List(ctx, pattern, r.objectOptions()...)
+	entries, err := r.objects.List(ctx, pattern)
 	if err != nil {
 		return nil, fmt.Errorf("include %q: %w", rangeio.Redact(pattern), err)
 	}
@@ -172,7 +198,7 @@ func (r *fileReceiver) objectOptions() []objectio.Option {
 // open returns a source for loc and the func that releases it.
 func (r *fileReceiver) open(ctx context.Context, loc location) (streamio.Source, func(), error) {
 	if loc.remote {
-		obj, err := objectio.Open(ctx, loc.id, r.objectOptions()...)
+		obj, err := r.objects.Open(ctx, loc.id)
 		if err != nil {
 			return streamio.Source{}, nil, fmt.Errorf("open %s: %w", loc.display, err)
 		}

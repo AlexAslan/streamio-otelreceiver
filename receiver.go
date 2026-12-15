@@ -45,10 +45,14 @@ type stamp struct {
 }
 
 type fileReceiver struct {
-	cfg    *Config
-	next   consumer.Logs
-	obs    *receiverhelper.ObsReport
-	tel    *metadata.TelemetryBuilder
+	cfg  *Config
+	next consumer.Logs
+	obs  *receiverhelper.ObsReport
+	tel  *metadata.TelemetryBuilder
+	// objects lists and opens the objects the include entries name.
+	objects objectStore
+	// pause is how long to wait before the next attempt at reading an object.
+	pause  func(attempt int) time.Duration
 	logger *zap.Logger
 	done   map[string]stamp
 	cancel context.CancelFunc
@@ -67,9 +71,12 @@ func newReceiver(cfg *Config, settings receiver.Settings, next consumer.Logs) (*
 	if err != nil {
 		return nil, fmt.Errorf("setting up the receiver's metrics: %w", err)
 	}
-	return &fileReceiver{
+	r := &fileReceiver{
 		cfg: cfg, next: next, obs: obs, tel: tel, logger: settings.Logger, done: map[string]stamp{},
-	}, nil
+		pause: func(attempt int) time.Duration { return time.Duration(attempt) * time.Second },
+	}
+	r.objects = cloudStore{opts: r.objectOptions()}
+	return r, nil
 }
 
 // Start begins reading in the background; it returns at once.
@@ -165,7 +172,7 @@ func (r *fileReceiver) readWithRetry(ctx context.Context, loc location) error {
 		select {
 		case <-ctx.Done():
 			return err
-		case <-time.After(time.Duration(attempt) * time.Second):
+		case <-time.After(r.pause(attempt)):
 		}
 	}
 	return err
