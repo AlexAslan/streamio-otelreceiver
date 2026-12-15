@@ -57,7 +57,7 @@ func TestLoadConfig(t *testing.T) {
 			ReadBufferSize: 4194304,
 			MaxRowErrors:   10,
 			Remote: RemoteConfig{
-				Endpoint: "http://localhost:4566", Region: "eu-west-1", BlockSize: 1048576,
+				Endpoint: "http://localhost:4566", Region: "eu-west-1", BlockSize: 1048576, ConcurrentObjects: 4,
 				PathStyle: true, AllowInsecure: true,
 			},
 			Formats: FormatsConfig{

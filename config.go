@@ -86,6 +86,9 @@ type RemoteConfig struct {
 	Region string `mapstructure:"region"`
 	// BlockSize is the size in bytes of each request; zero means 4 MiB.
 	BlockSize int `mapstructure:"block_size"`
+	// ConcurrentObjects is how many objects are read at the same time; zero or one reads them one after another.
+	// Each object still uses its own decode workers, so memory grows with it.
+	ConcurrentObjects int `mapstructure:"concurrent_objects"`
 	// PathStyle addresses S3 buckets as host/bucket/key, which most S3-compatible services need.
 	PathStyle bool `mapstructure:"path_style"`
 	// AllowInsecure allows a plain http:// endpoint, which is refused by default.
@@ -220,6 +223,9 @@ func (c *Config) validateRemote() error {
 			u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return errBadEndpoint
 		}
+	}
+	if c.Remote.ConcurrentObjects < 0 {
+		return fmt.Errorf("remote.concurrent_objects %w", errNegative)
 	}
 	if c.Remote.BlockSize < 0 {
 		return fmt.Errorf("remote.block_size %w", errNegative)

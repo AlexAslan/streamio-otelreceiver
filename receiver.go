@@ -130,6 +130,10 @@ func (r *fileReceiver) scan(ctx context.Context) {
 		return
 	}
 
+	// Local files are read one after another; objects, where each costs a few round trips, may overlap.
+	slots := make(chan struct{}, max(r.cfg.Remote.ConcurrentObjects, 1))
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	for _, loc := range locs {
 		if ctx.Err() != nil {
 			return
@@ -141,14 +145,33 @@ func (r *fileReceiver) scan(ctx context.Context) {
 			continue
 		}
 
-		if err = r.readWithRetry(ctx, loc); err != nil {
-			r.logger.Error("could not read file", zap.String("path", loc.display), zap.Error(err))
+		if !loc.remote {
+			r.readAndRemember(ctx, loc)
 			continue
 		}
-		r.mu.Lock()
-		r.done[loc.id] = loc.stamp
-		r.mu.Unlock()
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			r.readAndRemember(ctx, loc)
+		}()
 	}
+}
+
+// readAndRemember reads loc and, if that worked, records it so the next poll skips it unchanged.
+func (r *fileReceiver) readAndRemember(ctx context.Context, loc location) {
+	if err := r.readWithRetry(ctx, loc); err != nil {
+		r.logger.Error("could not read file", zap.String("path", loc.display), zap.Error(err))
+		return
+	}
+	r.mu.Lock()
+	r.done[loc.id] = loc.stamp
+	r.mu.Unlock()
 }
 
 // readAttempts is how many times an object is read before it is given up on until the next poll.

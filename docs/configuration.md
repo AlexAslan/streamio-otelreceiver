@@ -37,6 +37,7 @@ traffic.
 | `remote.path_style` | `false` | Address S3 buckets as `host/bucket/key`, which most S3-compatible services need. |
 | `remote.allow_insecure` | `false` | Allow a plain `http://` endpoint. |
 | `remote.block_size` | 4 MiB | Bytes per request. |
+| `remote.concurrent_objects` | 1 | Objects read at the same time. Raise it for many small objects, where each costs a few round trips; memory grows with it, since every object has its own workers and cache. |
 
 - **Credentials** are never configured here. They come from each cloud's default chain (AWS environment,
   shared config, IRSA; Google Application Default Credentials; `AZURE_STORAGE_KEY` or the Azure default
@@ -148,7 +149,7 @@ metrics.
 - an empty `include`;
 - a `format` that is not in the list;
 - an `unmapped` that is not `attributes` or `body`;
-- an `include` URL with an unknown scheme, a bucket with no key, or a glob in an `https://` URL; a `remote.endpoint` that is not an `http(s)` URL or holds user info, a query or a fragment; a negative `remote.block_size`;
+- an `include` URL with an unknown scheme, a bucket with no key, or a glob in an `https://` URL; a `remote.endpoint` that is not an `http(s)` URL or holds user info, a query or a fragment; a negative `remote.block_size` or `remote.concurrent_objects`;
 - a negative `workers`, `batch_size`, `max_row_errors`, `read_buffer_size` or `poll_interval`;
 - one column named for two roles, or a resource column that is also a role;
 - an empty name in `fields.resource` or `columns`;

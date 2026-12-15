@@ -25,6 +25,7 @@ streamiofile/full:
     endpoint: http://localhost:4566
     region: eu-west-1
     block_size: 1048576
+    concurrent_objects: 4
     path_style: true
     allow_insecure: true
   formats:

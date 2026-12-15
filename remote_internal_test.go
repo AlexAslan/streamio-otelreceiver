@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -228,4 +229,54 @@ func TestRemote_ListingErrorsDoNotEchoAPresignedURL(t *testing.T) {
 
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "topsecret")
+}
+
+// slowStore is a fakeStore whose Open waits, so overlapping reads can be seen.
+type slowStore struct {
+	*fakeStore
+	inFlight, peak atomic.Int32
+}
+
+//nolint:ireturn // objectStore returns the interface.
+func (s *slowStore) Open(ctx context.Context, url string) (remoteObject, error) {
+	n := s.inFlight.Add(1)
+	for {
+		p := s.peak.Load()
+		if n <= p || s.peak.CompareAndSwap(p, n) {
+			break
+		}
+	}
+	time.Sleep(30 * time.Millisecond)
+	s.inFlight.Add(-1)
+	return s.fakeStore.Open(ctx, url)
+}
+
+func TestRemote_ReadsObjectsConcurrentlyUpToTheLimit(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ limit int }{
+		"one at a time":  {0},
+		"explicit one":   {1},
+		"three at once":  {3},
+		"more than have": {20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store := &slowStore{fakeStore: newFakeStore()}
+			for i := range 8 {
+				store.put(fmt.Sprintf("s3://b/o%d.ndjson", i), ndjson("x", 5), "v1")
+			}
+			r, sink := remoteReceiver(t, store.fakeStore, "s3://b/*")
+			r.objects = store
+			r.cfg.Remote.ConcurrentObjects = tc.limit
+			r.scan(t.Context())
+
+			assert.Equal(t, 8*5, sink.LogRecordCount())
+			if tc.limit <= 1 {
+				assert.Equal(t, int32(1), store.peak.Load())
+			} else {
+				assert.LessOrEqual(t, store.peak.Load(), int32(tc.limit))
+				assert.Greater(t, store.peak.Load(), int32(1), "reads overlap")
+			}
+		})
+	}
 }

@@ -37,6 +37,7 @@ func TestConfig_ValidateRemote(t *testing.T) {
 		"endpoint with secrets": {with("s3://b/k", func(c *Config) { c.Remote.Endpoint = "https://u:p@host" }), false},
 		"endpoint with a query": {with("s3://b/k", func(c *Config) { c.Remote.Endpoint = "https://host/?sig=x" }), false},
 		"endpoint not a URL":    {with("s3://b/k", func(c *Config) { c.Remote.Endpoint = "localhost" }), false},
+		"negative concurrency":  {with("s3://b/k", func(c *Config) { c.Remote.ConcurrentObjects = -1 }), false},
 		"negative block size":   {with("s3://b/k", func(c *Config) { c.Remote.BlockSize = -1 }), false},
 	} {
 		t.Run(name, func(t *testing.T) {
