@@ -16,6 +16,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/AlexAslan/streamio-otelreceiver/internal/logmap"
+	"github.com/AlexAslan/streamio-otelreceiver/internal/metadata"
 )
 
 // formatFor maps a configured format name to streamio's, reporting false for auto.
@@ -47,6 +48,7 @@ type fileReceiver struct {
 	cfg    *Config
 	next   consumer.Logs
 	obs    *receiverhelper.ObsReport
+	tel    *metadata.TelemetryBuilder
 	logger *zap.Logger
 	done   map[string]stamp
 	cancel context.CancelFunc
@@ -61,7 +63,13 @@ func newReceiver(cfg *Config, settings receiver.Settings, next consumer.Logs) (*
 	if err != nil {
 		return nil, fmt.Errorf("setting up the receiver's telemetry: %w", err)
 	}
-	return &fileReceiver{cfg: cfg, next: next, obs: obs, logger: settings.Logger, done: map[string]stamp{}}, nil
+	tel, err := metadata.NewTelemetryBuilder(settings.TelemetrySettings)
+	if err != nil {
+		return nil, fmt.Errorf("setting up the receiver's metrics: %w", err)
+	}
+	return &fileReceiver{
+		cfg: cfg, next: next, obs: obs, tel: tel, logger: settings.Logger, done: map[string]stamp{},
+	}, nil
 }
 
 // Start begins reading in the background; it returns at once.
@@ -84,6 +92,7 @@ func (r *fileReceiver) Shutdown(context.Context) error {
 		r.cancel()
 	}
 	r.wg.Wait()
+	r.tel.Shutdown()
 	return nil
 }
 

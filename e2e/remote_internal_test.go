@@ -17,9 +17,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
-	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	streamiofilereceiver "github.com/AlexAslan/streamio-otelreceiver"
+	"github.com/AlexAslan/streamio-otelreceiver/internal/metadatatest"
 )
 
 type remoteRow struct {
@@ -79,7 +80,9 @@ func TestReceiverReadsObjectsFromS3(t *testing.T) {
 
 	factory := streamiofilereceiver.NewFactory()
 	sink := new(consumertest.LogsSink)
-	r, err := factory.CreateLogs(context.Background(), receivertest.NewNopSettings(factory.Type()), cfg, sink)
+	tt := componenttest.NewTelemetry()
+	t.Cleanup(func() { require.NoError(t, tt.Shutdown(context.Background())) })
+	r, err := factory.CreateLogs(context.Background(), metadatatest.NewSettings(tt), cfg, sink)
 	require.NoError(t, err)
 	require.NoError(t, r.Start(context.Background(), componenttest.NewNopHost()))
 	t.Cleanup(func() { require.NoError(t, r.Shutdown(context.Background())) })
@@ -87,6 +90,16 @@ func TestReceiverReadsObjectsFromS3(t *testing.T) {
 	require.Eventually(t, func() bool { return sink.LogRecordCount() >= 750 }, 20*time.Second, 20*time.Millisecond)
 	time.Sleep(200 * time.Millisecond)
 	assert.Equal(t, 750, sink.LogRecordCount(), "the excluded object is not read")
+
+	// Every object is read at least once, so there are requests and fetched bytes, and no retries.
+	for _, name := range []string{"requests", "bytes_fetched"} {
+		m, merr := tt.GetMetric("otelcol_receiver_streamiofile_object_" + name)
+		require.NoError(t, merr, name)
+		sum, ok := m.Data.(metricdata.Sum[int64])
+		require.True(t, ok, name)
+		require.NotEmpty(t, sum.DataPoints, name)
+		assert.Positive(t, sum.DataPoints[0].Value, name)
+	}
 
 	paths := map[string]bool{}
 	for _, l := range sink.AllLogs() {

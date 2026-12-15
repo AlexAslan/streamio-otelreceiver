@@ -126,7 +126,7 @@ func (r *fileReceiver) listRemote(ctx context.Context, pattern string) ([]locati
 		if err != nil {
 			return nil, fmt.Errorf("include %q: %w", rangeio.Redact(pattern), err)
 		}
-		defer obj.Close()
+		defer func() { r.recordRequests(ctx, obj.Stats()); _ = obj.Close() }()
 		info := obj.Info()
 		return []location{{
 			id: pattern, display: info.Name, remote: true, stamp: stamp{size: info.Size, version: info.Version},
@@ -176,7 +176,7 @@ func (r *fileReceiver) open(ctx context.Context, loc location) (streamio.Source,
 		if err != nil {
 			return streamio.Source{}, nil, fmt.Errorf("open %s: %w", loc.display, err)
 		}
-		return obj.Source(), func() { _ = obj.Close() }, nil
+		return obj.Source(), func() { r.recordRequests(ctx, obj.Stats()); _ = obj.Close() }, nil
 	}
 
 	f, err := os.Open(loc.id)
@@ -189,6 +189,13 @@ func (r *fileReceiver) open(ctx context.Context, loc location) (streamio.Source,
 		return streamio.Source{}, nil, err //nolint:wrapcheck // os errors already name the path
 	}
 	return streamio.Source{Reader: f, Size: info.Size(), Name: loc.id}, func() { _ = f.Close() }, nil
+}
+
+// recordRequests adds one object's request counts to the receiver's metrics.
+func (r *fileReceiver) recordRequests(ctx context.Context, st rangeio.Stats) {
+	r.tel.ReceiverStreamiofileObjectRequests.Add(ctx, st.Requests)
+	r.tel.ReceiverStreamiofileObjectBytesFetched.Add(ctx, st.Bytes)
+	r.tel.ReceiverStreamiofileObjectRetries.Add(ctx, st.Retries)
 }
 
 // retryable says whether a failed read of an object is worth trying again.

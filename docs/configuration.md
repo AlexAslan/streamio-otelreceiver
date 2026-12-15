@@ -114,6 +114,12 @@ The receiver reports the collector's standard receiver metrics, so existing dash
 |---|---|
 | `otelcol_receiver_accepted_log_records` | Log records the next component took. |
 | `otelcol_receiver_refused_log_records` | Log records the next component returned an error for. |
+| `otelcol_receiver_streamiofile_object_requests` | Requests made to object storage while reading objects. |
+| `otelcol_receiver_streamiofile_object_bytes_fetched` | Bytes fetched from object storage. More than the bytes decoded when blocks are fetched and not used. |
+| `otelcol_receiver_streamiofile_object_retries` | Requests to object storage that were retried after a failure. |
+
+The three object metrics have no per-object attributes, because an object name would make their cardinality grow with
+the bucket. They count reads only: listing requests are not included, and they are added when an object's read ends.
 
 Each batch of `batch_size` rows counts once as it is passed on, so the counters climb steadily while a large file is read. Both carry the
 `receiver` and `transport` (`file`) attributes. Set `service::telemetry::metrics::level` to `normal` or above

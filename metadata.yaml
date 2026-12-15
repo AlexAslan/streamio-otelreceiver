@@ -10,3 +10,30 @@ status:
     development: [logs]
   codeowners:
     active: [AlexAslan]
+
+telemetry:
+  metrics:
+    receiver_streamiofile_object_bytes_fetched:
+      enabled: true
+      stability: development
+      description: Bytes fetched from object storage, which can exceed the bytes read when blocks are fetched and not used.
+      unit: By
+      sum:
+        value_type: int
+        monotonic: true
+    receiver_streamiofile_object_requests:
+      enabled: true
+      stability: development
+      description: Requests made to object storage while reading objects.
+      unit: "{request}"
+      sum:
+        value_type: int
+        monotonic: true
+    receiver_streamiofile_object_retries:
+      enabled: true
+      stability: development
+      description: Requests to object storage that were retried after a failure.
+      unit: "{retry}"
+      sum:
+        value_type: int
+        monotonic: true
