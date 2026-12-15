@@ -176,7 +176,7 @@ func (r *fileReceiver) listRemote(ctx context.Context, pattern string) ([]locati
 // objectOptions turns the remote settings into objectio options.
 func (r *fileReceiver) objectOptions() []objectio.Option {
 	rc := r.cfg.Remote
-	opts := []objectio.Option{objectio.WithWorkers(r.workers())}
+	opts := []objectio.Option{objectio.WithProviders(providers()...), objectio.WithWorkers(r.workers())}
 	if rc.Endpoint != "" {
 		opts = append(opts, objectio.WithEndpoint(rc.Endpoint))
 	}

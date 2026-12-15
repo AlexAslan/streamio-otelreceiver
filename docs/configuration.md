@@ -56,20 +56,21 @@ traffic.
   into memory, spilling to a temporary file past 64 MiB, before its rows are read, as for a compressed local file.
   It costs the object's whole size in transfer and a temporary file as large as the decompressed data.
 - **Binary size:** on the collector built from `builder-config.yaml` (stripped), the receiver without object
-  support is 65.1 MB. With every provider it is 88.8 MB (+23.7 MB). Leave providers out with build tags:
+  support is 65.1 MB. With every provider it is 88.8 MB (+23.7 MB). The providers are separate packages
+  (`objectio/providers/{aws,azure,gcp}`), and the receiver's `providers.go` lists the ones a build links.
+  The `objectio_no_gcs` build tag selects the file that leaves out Google Cloud Storage:
 
-  | Build tags | Size | Over no objects |
+  | Build | Size | Over no objects |
   |---|---:|---:|
-  | none (all providers) | 88.8 MB | +23.7 MB |
-  | `objectio_no_gcs` | 71.2 MB | +6.1 MB |
-  | `objectio_no_gcs,objectio_no_azure` | 68.8 MB | +3.7 MB |
-  | `objectio_no_gcs,objectio_no_azure,objectio_no_s3` | 65.1 MB | +0.07 MB |
+  | all providers | 88.8 MB | +23.7 MB |
+  | `-tags objectio_no_gcs` | 71.2 MB | +6.1 MB |
+  | AWS only (edit `providers_no_gcs.go`) | 68.8 MB | +3.7 MB |
 
   The released collector and container image are built with `objectio_no_gcs` (`build_tags` in
   `builder-config.yaml`), so `gs://` does not work in them. To read from Google Cloud Storage, remove that line
   and build your own collector with `ocb`.
 
-  An include for a provider that was left out fails with `objectio: this provider was left out of the build`.
+  An include for a provider that was left out fails with `objectio: no provider for this URL scheme`.
 - **Memory:** each worker may hold about 32 MiB of fetched blocks. Many small objects are read one after
   another and cost a few requests each.
 
