@@ -189,6 +189,9 @@ func (r *fileReceiver) objectOptions() []objectio.Option {
 	if rc.AllowInsecure {
 		opts = append(opts, objectio.WithAllowInsecure())
 	}
+	if rc.Anonymous {
+		opts = append(opts, objectio.WithAnonymous())
+	}
 	for name, value := range rc.Headers {
 		opts = append(opts, objectio.WithHeader(name, string(value)))
 	}

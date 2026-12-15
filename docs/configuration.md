@@ -35,7 +35,8 @@ traffic.
 | `remote.endpoint` | none | Send requests to an S3-compatible service or an emulator instead of the cloud. No user info, query or fragment. |
 | `remote.region` | from the environment | The S3 region. |
 | `remote.path_style` | `false` | Address S3 buckets as `host/bucket/key`, which most S3-compatible services need. |
-| `remote.allow_insecure` | `false` | Allow a plain `http://` endpoint. |
+| `remote.allow_insecure` | `false` | Allow a plain `http://` endpoint, including one named by `AWS_ENDPOINT_URL` or `STORAGE_EMULATOR_HOST`. |
+| `remote.anonymous` | `false` | Send no credentials for `s3://`, `gs://` and `azblob://` includes, to read a public bucket. |
 | `remote.headers` | none | Headers, such as `X-Api-Key` or `Authorization`, sent with every request to an `https://` include (all of them, if there are several). Values are secrets: shown as `[REDACTED]`, never logged, and dropped when a redirect leaves the host. Needs an `https://` include. |
 | `remote.block_size` | 4 MiB | Bytes per request. |
 | `remote.concurrent_objects` | 1 | Objects read at the same time. Raise it for many small objects, where each costs a few round trips; memory grows with it, since every object has its own workers and cache. |

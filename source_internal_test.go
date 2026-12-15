@@ -148,3 +148,14 @@ func TestRemoteHeaders_AreSentToAnHTTPSObject(t *testing.T) {
 	_, err = build(nil).Open(t.Context(), srv.URL+"/a.ndjson")
 	require.ErrorIs(t, err, rangeio.ErrPermission, "without the header the server refuses")
 }
+
+func TestObjectOptions_AnonymousAddsAnOption(t *testing.T) {
+	t.Parallel()
+
+	options := func(anonymous bool) int {
+		cfg := createDefaultConfig()
+		cfg.Remote.Anonymous = anonymous
+		return len((&fileReceiver{cfg: cfg}).objectOptions())
+	}
+	require.Equal(t, options(false)+1, options(true))
+}

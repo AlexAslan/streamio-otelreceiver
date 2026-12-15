@@ -100,6 +100,8 @@ type RemoteConfig struct {
 	PathStyle bool `mapstructure:"path_style"`
 	// AllowInsecure allows a plain http:// endpoint, which is refused by default.
 	AllowInsecure bool `mapstructure:"allow_insecure"`
+	// Anonymous reads s3://, gs:// and azblob:// objects without credentials, for public buckets.
+	Anonymous bool `mapstructure:"anonymous"`
 }
 
 // FieldsConfig maps columns to the parts of a log record.
