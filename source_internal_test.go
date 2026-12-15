@@ -1,10 +1,19 @@
 package streamiofilereceiver
 
 import (
+	"crypto/tls"
+	"crypto/x509"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/AlexAslan/streamio/objectio"
+	"github.com/AlexAslan/streamio/rangeio"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/config/configopaque"
 )
 
 func TestConfig_ValidateRemote(t *testing.T) {
@@ -37,8 +46,20 @@ func TestConfig_ValidateRemote(t *testing.T) {
 		"endpoint with secrets": {with("s3://b/k", func(c *Config) { c.Remote.Endpoint = "https://u:p@host" }), false},
 		"endpoint with a query": {with("s3://b/k", func(c *Config) { c.Remote.Endpoint = "https://host/?sig=x" }), false},
 		"endpoint not a URL":    {with("s3://b/k", func(c *Config) { c.Remote.Endpoint = "localhost" }), false},
-		"negative concurrency":  {with("s3://b/k", func(c *Config) { c.Remote.ConcurrentObjects = -1 }), false},
-		"negative block size":   {with("s3://b/k", func(c *Config) { c.Remote.BlockSize = -1 }), false},
+		"headers with an https include": {with("https://host/a.parquet", func(c *Config) {
+			c.Remote.Headers = map[string]configopaque.String{"X-Api-Key": "k"}
+		}), true},
+		"headers without an https include": {with("s3://b/k", func(c *Config) {
+			c.Remote.Headers = map[string]configopaque.String{"X-Api-Key": "k"}
+		}), false},
+		"a reserved header": {with("https://host/a.parquet", func(c *Config) {
+			c.Remote.Headers = map[string]configopaque.String{"Range": "bytes=0-1"}
+		}), false},
+		"a header value with a newline": {with("https://host/a.parquet", func(c *Config) {
+			c.Remote.Headers = map[string]configopaque.String{"X-Api-Key": "a\nb"}
+		}), false},
+		"negative concurrency": {with("s3://b/k", func(c *Config) { c.Remote.ConcurrentObjects = -1 }), false},
+		"negative block size":  {with("s3://b/k", func(c *Config) { c.Remote.BlockSize = -1 }), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -91,4 +112,39 @@ func TestSchemeOf(t *testing.T) {
 	assert.Empty(t, schemeOf("/data/a.parquet"))
 	assert.Empty(t, schemeOf(`C:\data\a.parquet`))
 	assert.Equal(t, "s3", schemeOf("S3://b/k"))
+}
+
+// TestRemoteHeaders_AreSentToAnHTTPSObject opens an object on a TLS server that wants a key, with the options the
+// receiver builds from remote.headers.
+func TestRemoteHeaders_AreSentToAnHTTPSObject(t *testing.T) {
+	t.Parallel()
+
+	const key = "k3y-value"
+	body := strings.Repeat("x", 100)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Api-Key") != key {
+			http.Error(w, "no", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		http.ServeContent(w, r, "a.ndjson", time.Unix(0, 0), strings.NewReader(body))
+	}))
+	t.Cleanup(srv.Close)
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	trust := objectio.WithTLSConfig(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12})
+
+	build := func(headers map[string]configopaque.String) cloudStore {
+		cfg := createDefaultConfig()
+		cfg.Remote.Headers = headers
+		r := &fileReceiver{cfg: cfg}
+		return cloudStore{opts: append(r.objectOptions(), trust)}
+	}
+
+	obj, err := build(map[string]configopaque.String{"X-Api-Key": key}).Open(t.Context(), srv.URL+"/a.ndjson")
+	require.NoError(t, err)
+	require.NoError(t, obj.Close())
+
+	_, err = build(nil).Open(t.Context(), srv.URL+"/a.ndjson")
+	require.ErrorIs(t, err, rangeio.ErrPermission, "without the header the server refuses")
 }

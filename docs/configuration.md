@@ -36,6 +36,7 @@ traffic.
 | `remote.region` | from the environment | The S3 region. |
 | `remote.path_style` | `false` | Address S3 buckets as `host/bucket/key`, which most S3-compatible services need. |
 | `remote.allow_insecure` | `false` | Allow a plain `http://` endpoint. |
+| `remote.headers` | none | Headers, such as `X-Api-Key` or `Authorization`, sent with every request to an `https://` include (all of them, if there are several). Values are secrets: shown as `[REDACTED]`, never logged, and dropped when a redirect leaves the host. Needs an `https://` include. |
 | `remote.block_size` | 4 MiB | Bytes per request. |
 | `remote.concurrent_objects` | 1 | Objects read at the same time. Raise it for many small objects, where each costs a few round trips; memory grows with it, since every object has its own workers and cache. |
 
@@ -152,7 +153,7 @@ metrics.
 - an empty `include`;
 - a `format` that is not in the list;
 - an `unmapped` that is not `attributes` or `body`;
-- an `include` URL with an unknown scheme, a bucket with no key, or a glob in an `https://` URL; a `remote.endpoint` that is not an `http(s)` URL or holds user info, a query or a fragment; a negative `remote.block_size` or `remote.concurrent_objects`;
+- an `include` URL with an unknown scheme, a bucket with no key, or a glob in an `https://` URL; a `remote.endpoint` that is not an `http(s)` URL or holds user info, a query or a fragment; a negative `remote.block_size` or `remote.concurrent_objects`; `remote.headers` with a reserved name (`Range`, `If-Match`, `Host`, `User-Agent` and the like), a bad name or value, or no `https://` include;
 - a negative `workers`, `batch_size`, `max_row_errors`, `read_buffer_size` or `poll_interval`;
 - one column named for two roles, or a resource column that is also a role;
 - an empty name in `fields.resource` or `columns`;

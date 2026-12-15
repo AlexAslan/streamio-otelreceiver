@@ -189,6 +189,9 @@ func (r *fileReceiver) objectOptions() []objectio.Option {
 	if rc.AllowInsecure {
 		opts = append(opts, objectio.WithAllowInsecure())
 	}
+	for name, value := range rc.Headers {
+		opts = append(opts, objectio.WithHeader(name, string(value)))
+	}
 	if rc.BlockSize > 0 {
 		opts = append(opts, objectio.WithReaderOptions(rangeio.WithBlockSize(rc.BlockSize)))
 	}
