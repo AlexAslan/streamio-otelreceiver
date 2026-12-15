@@ -50,10 +50,17 @@ traffic.
 - **Failures:** a read that fails is tried up to three times with a growing pause, except when the object is
   missing or forbidden. A file that fails part-way is read again from the start on the next poll, so rows can
   be delivered twice (at least once), as for local files.
-- **Binary size:** object support adds about 23 MB to a minimal collector (43 MB to 66 MB), most of it the Google
-  Cloud Storage client. Build with `-tags objectio_no_gcs` to leave it out (49 MB), and likewise
-  `objectio_no_s3` or `objectio_no_azure`. An include for a provider that was left out fails with
-  `objectio: this provider was left out of the build`.
+- **Binary size:** on the collector built from `builder-config.yaml` (stripped), the receiver without object
+  support is 65.1 MB. With every provider it is 88.8 MB (+23.7 MB). Leave providers out with build tags:
+
+  | Build tags | Size | Over no objects |
+  |---|---:|---:|
+  | none (all providers) | 88.8 MB | +23.7 MB |
+  | `objectio_no_gcs` | 71.2 MB | +6.1 MB |
+  | `objectio_no_gcs,objectio_no_azure` | 68.8 MB | +3.7 MB |
+  | `objectio_no_gcs,objectio_no_azure,objectio_no_s3` | 65.1 MB | +0.07 MB |
+
+  An include for a provider that was left out fails with `objectio: this provider was left out of the build`.
 - **Memory:** each worker may hold about 32 MiB of fetched blocks. Many small objects are read one after
   another and cost a few requests each.
 
