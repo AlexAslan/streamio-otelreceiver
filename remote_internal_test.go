@@ -2,6 +2,7 @@ package streamiofilereceiver
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -279,4 +280,20 @@ func TestRemote_ReadsObjectsConcurrentlyUpToTheLimit(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRemote_ReadsAGzipObject(t *testing.T) {
+	t.Parallel()
+	var zipped bytes.Buffer
+	zw := gzip.NewWriter(&zipped)
+	_, err := zw.Write([]byte(ndjson("g", 40)))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+
+	store := newFakeStore()
+	store.put("s3://b/a.ndjson.gz", zipped.String(), "v1")
+	r, sink := remoteReceiver(t, store, "s3://b/*.gz")
+	r.scan(t.Context())
+
+	assert.Equal(t, 40, sink.LogRecordCount())
 }

@@ -51,6 +51,9 @@ traffic.
 - **Failures:** a read that fails is tried up to three times with a growing pause, except when the object is
   missing or forbidden. A file that fails part-way is read again from the start on the next poll, so rows can
   be delivered twice (at least once), as for local files.
+- **Compressed objects:** a `.gz`, `.zst` or other compressed object is read through to the end and decompressed
+  into memory, spilling to a temporary file past 64 MiB, before its rows are read, as for a compressed local file.
+  It costs the object's whole size in transfer and a temporary file as large as the decompressed data.
 - **Binary size:** on the collector built from `builder-config.yaml` (stripped), the receiver without object
   support is 65.1 MB. With every provider it is 88.8 MB (+23.7 MB). Leave providers out with build tags:
 
