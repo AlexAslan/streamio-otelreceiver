@@ -3,9 +3,13 @@ package streamiofilereceiver
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/AlexAslan/streamio/objectio"
+	"go.opentelemetry.io/collector/config/configopaque"
 
 	"github.com/AlexAslan/streamio-otelreceiver/internal/logmap"
 )
@@ -27,14 +31,19 @@ const (
 )
 
 var (
-	errNoInclude     = errors.New("include must name at least one file or glob")
-	errBadFormat     = errors.New("format must be one of auto, ndjson, parquet, arrow, csv or tsv")
-	errBadUnmapped   = errors.New("unmapped must be attributes or body")
-	errNegative      = errors.New("must not be negative")
-	errBodyAndRole   = errors.New("a column can fill only one role")
-	errBodyUnmapped  = errors.New("fields.body cannot be set when fields.unmapped is body, which fills the body itself")
-	errEmptyColumn   = errors.New("columns must not contain an empty name")
-	errEmptyResource = errors.New("fields.resource must not contain an empty name")
+	errNoInclude           = errors.New("include must name at least one file or glob")
+	errBadFormat           = errors.New("format must be one of auto, ndjson, parquet, arrow, csv or tsv")
+	errBadUnmapped         = errors.New("unmapped must be attributes or body")
+	errNegative            = errors.New("must not be negative")
+	errBodyAndRole         = errors.New("a column can fill only one role")
+	errBodyUnmapped        = errors.New("fields.body cannot be set when fields.unmapped is body, which fills the body")
+	errEmptyColumn         = errors.New("columns must not contain an empty name")
+	errEmptyResource       = errors.New("fields.resource must not contain an empty name")
+	errBadScheme           = errors.New("include supports s3://, gs://, azblob:// and https:// URLs, and plain paths")
+	errHeadersWithoutHTTPS = errors.New("remote.headers needs an https:// include")
+	errHTTPSGlob           = errors.New("an https:// include names one object and cannot contain * or [")
+	errBadObjectURL        = errors.New("an object include must be scheme://bucket/key (azblob://account/container/key)")
+	errBadEndpoint         = errors.New("remote.endpoint must be an http(s) URL without user info, query or fragment")
 )
 
 // Config configures the receiver: which files to read and how a row becomes a log record.
@@ -44,16 +53,18 @@ type Config struct {
 	// Format is auto (the default, detected from the file's contents), ndjson, parquet, arrow, csv
 	// or tsv.
 	Format string `mapstructure:"format"`
+	// Fields says which columns fill which part of a log record.
+	Fields FieldsConfig `mapstructure:"fields"`
+	// Exclude lists globs of files to leave out of Include's matches.
+	Exclude []string `mapstructure:"exclude"`
 	// Columns, when set, lists the only columns to read. Parquet and Arrow never read the others, which
 	// is faster; other formats read everything and drop the rest. The columns named in Fields are
 	// always read. A name also selects a map column's entries ("attributes.region" selects "attributes").
 	Columns []string `mapstructure:"columns"`
-	// Fields says which columns fill which part of a log record.
-	Fields FieldsConfig `mapstructure:"fields"`
 	// Include lists the files to read, as paths or globs.
 	Include []string `mapstructure:"include"`
-	// Exclude lists globs of files to leave out of Include's matches.
-	Exclude []string `mapstructure:"exclude"`
+	// Remote holds the settings for include entries that name objects (s3://, gs://, azblob://, https://).
+	Remote RemoteConfig `mapstructure:"remote"`
 	// PollInterval, when above zero, rescans Include on that interval and reads files it has not
 	// read yet. At zero the receiver reads what matches once, at startup.
 	PollInterval time.Duration `mapstructure:"poll_interval"`
@@ -68,6 +79,29 @@ type Config struct {
 	MaxRowErrors int `mapstructure:"max_row_errors"`
 	// Formats holds the settings that only apply to one file format.
 	Formats FormatsConfig `mapstructure:"formats"`
+}
+
+// RemoteConfig holds the settings for reading objects. Credentials are never configured here: they come
+// from each cloud's default chain, or from a presigned URL.
+type RemoteConfig struct {
+	// Headers are sent with every request to an https:// include, for a server that wants an API key or token. They
+	// are not sent to another host after a redirect, and are shown as [REDACTED] in the collector's config output.
+	Headers map[string]configopaque.String `mapstructure:"headers"`
+	// Endpoint sends requests to an S3-compatible service, or to a GCS or Azure emulator, instead of the cloud.
+	Endpoint string `mapstructure:"endpoint"`
+	// Region overrides the S3 region from the environment.
+	Region string `mapstructure:"region"`
+	// BlockSize is the size in bytes of each request; zero means 4 MiB.
+	BlockSize int `mapstructure:"block_size"`
+	// ConcurrentObjects is how many objects are read at the same time; zero or one reads them one after another.
+	// Each object still uses its own decode workers, so memory grows with it.
+	ConcurrentObjects int `mapstructure:"concurrent_objects"`
+	// PathStyle addresses S3 buckets as host/bucket/key, which most S3-compatible services need.
+	PathStyle bool `mapstructure:"path_style"`
+	// AllowInsecure allows a plain http:// endpoint, which is refused by default.
+	AllowInsecure bool `mapstructure:"allow_insecure"`
+	// Anonymous reads s3://, gs:// and azblob:// objects without credentials, for public buckets.
+	Anonymous bool `mapstructure:"anonymous"`
 }
 
 // FieldsConfig maps columns to the parts of a log record.
@@ -146,6 +180,12 @@ func (c *Config) Validate() error {
 	if err := c.validateCounts(); err != nil {
 		return err
 	}
+	if err := c.validateRemote(); err != nil {
+		return err
+	}
+	if err := c.validateHeaders(); err != nil {
+		return err
+	}
 
 	roles := map[string]struct{}{}
 	f := c.Fields
@@ -165,6 +205,42 @@ func (c *Config) Validate() error {
 		if _, dup := roles[name]; dup {
 			return fmt.Errorf("%w: %q", errBodyAndRole, name)
 		}
+	}
+	return nil
+}
+
+// validateRemote checks the include entries that name objects and the remote settings.
+func (c *Config) validateRemote() error {
+	for _, pattern := range c.Include {
+		scheme := schemeOf(pattern)
+		if scheme == "" {
+			continue
+		}
+		if !isRemoteScheme(scheme) {
+			return fmt.Errorf("%w: got %q", errBadScheme, scheme)
+		}
+		// The pattern is not echoed after this point: a presigned URL's query holds its signature.
+		if scheme == schemeHTTPS && strings.ContainsAny(pattern, "*[") {
+			return errHTTPSGlob
+		}
+		rest := pattern[len(scheme)+len("://"):]
+		bucket, key, _ := strings.Cut(rest, "/")
+		if bucket == "" || (scheme != schemeHTTPS && key == "") {
+			return errBadObjectURL
+		}
+	}
+	if e := c.Remote.Endpoint; e != "" {
+		u, err := url.Parse(e)
+		if err != nil || u.Host == "" || (u.Scheme != schemeHTTPS && u.Scheme != "http") ||
+			u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return errBadEndpoint
+		}
+	}
+	if c.Remote.ConcurrentObjects < 0 {
+		return fmt.Errorf("remote.concurrent_objects %w", errNegative)
+	}
+	if c.Remote.BlockSize < 0 {
+		return fmt.Errorf("remote.block_size %w", errNegative)
 	}
 	return nil
 }
@@ -212,4 +288,23 @@ func (c *Config) mapping() logmap.Options {
 	return logmap.Options{
 		ResourceAttributes: c.ResourceAttributes, Fields: logmap.Fields(c.Fields), Columns: c.readColumns(),
 	}
+}
+
+// validateHeaders checks remote.headers: each must be sendable, and there must be an https:// include to send
+// them to. A value is never put in the error.
+func (c *Config) validateHeaders() error {
+	if len(c.Remote.Headers) == 0 {
+		return nil
+	}
+	for name, value := range c.Remote.Headers {
+		if err := objectio.CheckHeader(name, string(value)); err != nil {
+			return fmt.Errorf("remote.headers: %w", err)
+		}
+	}
+	for _, pattern := range c.Include {
+		if schemeOf(pattern) == schemeHTTPS {
+			return nil
+		}
+	}
+	return errHeadersWithoutHTTPS
 }

@@ -32,7 +32,7 @@ below, and [docs/distribution.md](docs/distribution.md)).
 ```yaml
 receivers:
   streamiofile:
-    include: [/data/logs/*.parquet, /data/export/*.csv.gz]
+    include: [/data/logs/*.parquet, /data/export/*.csv.gz]   # or s3://bucket/logs/*.parquet, azblob://..., https://... (gs:// needs a collector built without objectio_no_gcs)
     exclude: [/data/logs/*.tmp]
     # format: auto            # auto | ndjson | parquet | arrow | csv | tsv
     fields:                   # which columns fill which part of the log record

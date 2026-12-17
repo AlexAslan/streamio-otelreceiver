@@ -120,10 +120,13 @@ func TestColumnarFollowsTheContentsNotTheName(t *testing.T) {
 	settings := receivertest.NewNopSettings(metadata.Type)
 	r, err := newReceiver(createDefaultConfig(), settings, consumertest.NewNop())
 	require.NoError(t, err)
-	require.True(t, r.columnar(path), "a Parquet file is columnar whatever it is called")
+	src, release, err := r.open(t.Context(), location{id: path, display: path})
+	require.NoError(t, err)
+	t.Cleanup(release)
+	require.True(t, r.columnar(src), "a Parquet file is columnar whatever it is called")
 
 	r.cfg.Formats.Parquet.Columnar = false
-	require.False(t, r.columnar(path))
+	require.False(t, r.columnar(src))
 }
 
 //nolint:govet // The field order is the file's column order.

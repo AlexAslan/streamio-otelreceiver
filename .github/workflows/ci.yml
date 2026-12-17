@@ -109,3 +109,5 @@ jobs:
           go install go.opentelemetry.io/collector/cmd/builder@v0.167.0
           builder --config builder-config.yaml
           ./dist/otelcol-streamio components | grep -A1 'name: streamiofile'
+          # The manifest leaves Google Cloud Storage out, so its client must not be linked in.
+          ! go version -m dist/otelcol-streamio | grep -q 'cloud.google.com/go/storage'

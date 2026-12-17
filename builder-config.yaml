@@ -2,6 +2,9 @@ dist:
   name: otelcol-streamio
   description: A collector that can bulk-load files
   output_path: ./dist
+  # Leaves Google Cloud Storage out, which is most of the cost of object support (about 18 MB). Remove the tag
+  # to read gs:// objects; see docs/configuration.md.
+  build_tags: objectio_no_gcs
 
 receivers:
   - gomod: github.com/AlexAslan/streamio-otelreceiver v0.0.0
