@@ -49,13 +49,15 @@ traffic.
   object and cannot hold `*` or `[`.
 - **Listing** costs requests in proportion to the keys under the pattern's literal prefix, on every poll:
   keep the prefix narrow and `poll_interval` generous. An object is read again when its size, modified time or
-  version (ETag or generation) changes.
+  version (ETag or generation) changes. Reading new objects from storage events instead is tracked in
+  [#18](https://github.com/AlexAslan/streamio-otelreceiver/issues/18).
 - **Failures:** a read that fails is tried up to three times with a growing pause, except when the object is
   missing or forbidden. A file that fails part-way is read again from the start on the next poll, so rows can
   be delivered twice (at least once), as for local files.
 - **Compressed objects:** a `.gz`, `.zst` or other compressed object is read through to the end and decompressed
   into memory, spilling to a temporary file past 64 MiB, before its rows are read, as for a compressed local file.
-  It costs the object's whole size in transfer and a temporary file as large as the decompressed data.
+  It costs the object's whole size in transfer and a temporary file as large as the decompressed data. Streaming
+  it instead is tracked in [streamio#60](https://github.com/AlexAslan/streamio/issues/60).
 - **Binary size:** on the collector built from `builder-config.yaml` (stripped), the receiver without object
   support is 65.1 MB. With every provider it is 88.8 MB (+23.7 MB). The providers are separate packages
   (`objectio/providers/{aws,azure,gcp}`), and the receiver's `providers.go` lists the ones a build links.
