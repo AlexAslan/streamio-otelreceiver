@@ -7,7 +7,7 @@ require (
 	github.com/AlexAslan/streamio/objectio v0.0.2
 	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/klauspost/compress v1.21.0
-	github.com/parquet-go/parquet-go v0.33.1
+	github.com/parquet-go/parquet-go v0.34.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.73.0
 	go.opentelemetry.io/collector/component/componenttest v0.167.0
